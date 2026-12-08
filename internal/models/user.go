@@ -26,7 +26,6 @@ type User struct {
 	Boards         []Board        `json:"boards,omitempty" gorm:"foreignKey:UserID"`
 }
 
-
 func (u *User) Level() string {
 	switch {
 	case u.TotalGems >= 2000:

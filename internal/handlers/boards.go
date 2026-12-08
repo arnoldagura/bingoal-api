@@ -1,13 +1,13 @@
 package handlers
 
 import (
-	"time"
 	"github.com/arnold/bingoals-api/internal/database"
 	"github.com/arnold/bingoals-api/internal/middleware"
 	"github.com/arnold/bingoals-api/internal/models"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"time"
 )
 
 func GetBoards(c *fiber.Ctx) error {
@@ -40,40 +40,27 @@ func GetBoards(c *fiber.Ctx) error {
 		})
 	}
 
+	completedByUser := completedSharedGoals(boards, userID)
+
 	// Convert to summaries
 	summaries := make([]models.BoardSummary, len(boards))
 	for i, board := range boards {
-		goalCount := len(board.Goals)
+		goalCount := 0
 		completedCount := 0
 		var completedPositions []int
 
-		if board.BoardType == "shared" && goalCount > 0 {
-			// For shared boards, count from GoalMember table for this user
-			goalIDs := make([]uuid.UUID, goalCount)
-			for j, g := range board.Goals {
-				goalIDs[j] = g.ID
+		for _, goal := range board.Goals {
+			if goal.Title == nil || *goal.Title == "" {
+				continue // cleared goals keep their row
 			}
-			var goalMembers []models.GoalMember
-			database.DB.Model(&models.GoalMember{}).
-				Where("goal_id IN ? AND user_id = ? AND is_completed = true", goalIDs, userID).
-				Find(&goalMembers)
-			completedCount = len(goalMembers)
-			// Map completed goalIDs back to positions
-			completedGoalIDs := make(map[uuid.UUID]bool, len(goalMembers))
-			for _, gm := range goalMembers {
-				completedGoalIDs[gm.GoalID] = true
+			goalCount++
+			done := goal.IsCompleted
+			if board.BoardType == "shared" {
+				done = completedByUser[goal.ID]
 			}
-			for _, g := range board.Goals {
-				if completedGoalIDs[g.ID] {
-					completedPositions = append(completedPositions, g.Position)
-				}
-			}
-		} else {
-			for _, goal := range board.Goals {
-				if goal.IsCompleted {
-					completedCount++
-					completedPositions = append(completedPositions, goal.Position)
-				}
+			if done {
+				completedCount++
+				completedPositions = append(completedPositions, goal.Position)
 			}
 		}
 
@@ -111,6 +98,32 @@ func GetBoards(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(summaries)
+}
+
+// completedSharedGoals returns the goals this user has completed across all the
+// given shared boards, using a single query.
+func completedSharedGoals(boards []models.Board, userID uuid.UUID) map[uuid.UUID]bool {
+	var goalIDs []uuid.UUID
+	for _, board := range boards {
+		if board.BoardType != "shared" {
+			continue
+		}
+		for _, goal := range board.Goals {
+			goalIDs = append(goalIDs, goal.ID)
+		}
+	}
+	completed := make(map[uuid.UUID]bool)
+	if len(goalIDs) == 0 {
+		return completed
+	}
+	var completedIDs []uuid.UUID
+	database.DB.Model(&models.GoalMember{}).
+		Where("goal_id IN ? AND user_id = ? AND is_completed = true", goalIDs, userID).
+		Pluck("goal_id", &completedIDs)
+	for _, id := range completedIDs {
+		completed[id] = true
+	}
+	return completed
 }
 
 func GetBoard(c *fiber.Ctx) error {
@@ -209,7 +222,6 @@ func GetBoard(c *fiber.Ctx) error {
 
 	return c.JSON(board)
 }
-
 
 func CreateBoard(c *fiber.Ctx) error {
 	userID := middleware.GetUserID(c)

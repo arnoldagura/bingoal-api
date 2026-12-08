@@ -102,5 +102,5 @@ func Setup(app *fiber.App) {
 
 	// WebSocket for real-time board updates
 	app.Use("/ws", handlers.WebSocketUpgrade())
-	app.Get("/ws/boards/:id", websocket.New(handlers.HandleWebSocket))
+	app.Get("/ws/boards/:id", handlers.RequireBoardMember, websocket.New(handlers.HandleWebSocket))
 }

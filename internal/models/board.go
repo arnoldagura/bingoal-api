@@ -8,11 +8,11 @@ import (
 )
 
 type Board struct {
-	ID        uuid.UUID      `json:"id" gorm:"type:uuid;primaryKey"`
-	UserID    uuid.UUID      `json:"userId" gorm:"type:uuid;index;not null"`
-	Title     string         `json:"title" gorm:"not null"`
-	Year      int            `json:"year" gorm:"not null"`
-	GridSize  int            `json:"gridSize" gorm:"not null;default:5"`
+	ID               uuid.UUID      `json:"id" gorm:"type:uuid;primaryKey"`
+	UserID           uuid.UUID      `json:"userId" gorm:"type:uuid;index;not null"`
+	Title            string         `json:"title" gorm:"not null"`
+	Year             int            `json:"year" gorm:"not null"`
+	GridSize         int            `json:"gridSize" gorm:"not null;default:5"`
 	Category         *string        `json:"category" gorm:"default:null"`
 	BoardType        string         `json:"boardType" gorm:"not null;default:'personal'"` // personal, shared
 	MaxMembers       int            `json:"maxMembers" gorm:"not null;default:5"`
@@ -20,11 +20,11 @@ type Board struct {
 	IsDefault        bool           `json:"isDefault" gorm:"default:false"`
 	RequireVotes     bool           `json:"requireVotes" gorm:"default:false"`
 	VoteThreshold    int            `json:"voteThreshold" gorm:"default:3"`
-	CreatedAt time.Time      `json:"createdAt"`
-	UpdatedAt time.Time      `json:"updatedAt"`
-	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
-	Goals     []Goal         `json:"goals,omitempty" gorm:"foreignKey:BoardID"`
-	Members   []BoardMember  `json:"members,omitempty" gorm:"foreignKey:BoardID"`
+	CreatedAt        time.Time      `json:"createdAt"`
+	UpdatedAt        time.Time      `json:"updatedAt"`
+	DeletedAt        gorm.DeletedAt `json:"-" gorm:"index"`
+	Goals            []Goal         `json:"goals,omitempty" gorm:"foreignKey:BoardID"`
+	Members          []BoardMember  `json:"members,omitempty" gorm:"foreignKey:BoardID"`
 }
 
 func (b *Board) BeforeCreate(tx *gorm.DB) error {

@@ -41,7 +41,7 @@ func UpsertReflection(c *fiber.Ctx) error {
 	var reflection models.Reflection
 	err := database.DB.Where("goal_id = ?", goal.ID).First(&reflection).Error
 	if err != nil {
-		
+
 		prompt := models.ReflectionPrompts[rand.Intn(len(models.ReflectionPrompts))]
 		reflection = models.Reflection{
 			GoalID:           goal.ID,
@@ -70,7 +70,6 @@ func UpsertReflection(c *fiber.Ctx) error {
 
 	return c.JSON(reflection)
 }
-
 
 func createBlankReflection(goalID uuid.UUID) {
 

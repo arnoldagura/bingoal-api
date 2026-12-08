@@ -37,9 +37,7 @@ func main() {
 	services.InitPush(cfg.FCMServiceAccount)
 
 	// Create Fiber app
-	app := fiber.New(fiber.Config{
-		AppName: "Bingoals API",
-	})
+	app := routes.NewApp()
 
 	// Middleware
 	app.Use(logger.New())

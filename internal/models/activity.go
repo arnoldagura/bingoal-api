@@ -12,8 +12,8 @@ type Activity struct {
 	BoardID    uuid.UUID      `json:"boardId" gorm:"type:uuid;index;not null"`
 	UserID     uuid.UUID      `json:"userId" gorm:"type:uuid;not null"`
 	ActionType string         `json:"actionType" gorm:"not null"` // goal_completed, goal_assigned, member_joined, member_left, reaction
-	TargetID   *uuid.UUID     `json:"targetId" gorm:"type:uuid"` // goal ID or user ID depending on action
-	Metadata   *string        `json:"metadata"`                  // JSON string for extra context
+	TargetID   *uuid.UUID     `json:"targetId" gorm:"type:uuid"`  // goal ID or user ID depending on action
+	Metadata   *string        `json:"metadata"`                   // JSON string for extra context
 	CreatedAt  time.Time      `json:"createdAt"`
 	UpdatedAt  time.Time      `json:"updatedAt"`
 	DeletedAt  gorm.DeletedAt `json:"-" gorm:"index"`

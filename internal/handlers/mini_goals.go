@@ -75,42 +75,31 @@ func recalculateGoalProgress(goalID uuid.UUID) {
 	database.DB.Model(&models.Goal{}).Where("id = ?", goalID).Updates(updates)
 }
 
-
 func findGoalByBoardAndPosition(c *fiber.Ctx) (*models.Goal, *models.Board, error) {
 	userID := middleware.GetUserID(c)
 	boardID, err := uuid.Parse(c.Params("boardId"))
 	if err != nil {
-		return nil, nil, c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Invalid board ID",
-		})
+		return nil, nil, fiber.NewError(fiber.StatusBadRequest, "Invalid board ID")
 	}
 
 	position, err := strconv.Atoi(c.Params("position"))
 	if err != nil || position < 0 {
-		return nil, nil, c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Invalid position",
-		})
+		return nil, nil, fiber.NewError(fiber.StatusBadRequest, "Invalid position")
 	}
 
 	var board models.Board
 	if err := database.DB.Where("id = ?", boardID).First(&board).Error; err != nil {
-		return nil, nil, c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": "Board not found",
-		})
+		return nil, nil, fiber.NewError(fiber.StatusNotFound, "Board not found")
 	}
 
 	// Check access: owner or member
 	if board.UserID != userID && !isBoardMember(boardID, userID) {
-		return nil, nil, c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": "Board not found",
-		})
+		return nil, nil, fiber.NewError(fiber.StatusNotFound, "Board not found")
 	}
 
 	var goal models.Goal
 	if err := database.DB.Where("board_id = ? AND position = ?", boardID, position).First(&goal).Error; err != nil {
-		return nil, nil, c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"error": "Goal not found",
-		})
+		return nil, nil, fiber.NewError(fiber.StatusNotFound, "Goal not found")
 	}
 
 	return &goal, &board, nil
@@ -198,7 +187,7 @@ func ToggleMiniGoal(c *fiber.Ctx) error {
 			database.DB.Save(&mgm)
 		}
 
-		recalculateGoalProgressForMember(goal.ID, userID)
+		recalculateGoalProgressForMember(*board, goal.ID, userID)
 
 		// Return mini-goal with this user's completion overlaid
 		miniGoal.IsComplete = mgm.IsComplete
@@ -219,7 +208,7 @@ func ToggleMiniGoal(c *fiber.Ctx) error {
 }
 
 // recalculateGoalProgressForMember recalculates per-member goal progress from MiniGoalMember rows.
-func recalculateGoalProgressForMember(goalID, userID uuid.UUID) {
+func recalculateGoalProgressForMember(board models.Board, goalID, userID uuid.UUID) {
 	var miniGoals []models.MiniGoal
 	database.DB.Where("goal_id = ?", goalID).Find(&miniGoals)
 
@@ -251,14 +240,10 @@ func recalculateGoalProgressForMember(goalID, userID uuid.UUID) {
 	}
 
 	// Find or create GoalMember
-	var gm models.GoalMember
-	err := database.DB.Where("goal_id = ? AND user_id = ?", goalID, userID).First(&gm).Error
-	if err != nil {
-		gm = models.GoalMember{GoalID: goalID, UserID: userID}
-	}
+	gm := findOrInitGoalMember(goalID, userID)
 
 	gm.Progress = progress
-	if progress >= 100 {
+	if progress >= 100 && (gm.IsCompleted || votesRemaining(board, goalID) == 0) {
 		gm.Status = "completed"
 		gm.IsCompleted = true
 		now := time.Now()
@@ -276,7 +261,7 @@ func recalculateGoalProgressForMember(goalID, userID uuid.UUID) {
 	if gm.ID == (uuid.UUID{}) {
 		database.DB.Create(&gm)
 	} else {
-		database.DB.Save(&gm)
+		database.DB.Unscoped().Save(&gm)
 	}
 }
 

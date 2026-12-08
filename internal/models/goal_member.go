@@ -16,6 +16,7 @@ type GoalMember struct {
 	IsCompleted bool           `json:"isCompleted" gorm:"default:false"`
 	Progress    int            `json:"progress" gorm:"default:0"`
 	CompletedAt *time.Time     `json:"completedAt"`
+	RewardedAt  *time.Time     `json:"-"`
 	CreatedAt   time.Time      `json:"createdAt"`
 	UpdatedAt   time.Time      `json:"updatedAt"`
 	DeletedAt   gorm.DeletedAt `json:"-" gorm:"index"`
