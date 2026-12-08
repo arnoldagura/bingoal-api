@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"strconv"
 	"time"
 
@@ -310,6 +311,24 @@ func toggleGoalForMember(c *fiber.Ctx, board models.Board, goal models.Goal, use
 			nextStatus = "in_progress"
 			isCompleted = false
 			completedAt = nil
+		}
+	}
+
+	// Vote gate: block completion on shared boards when require_votes is on and threshold not met.
+	// Only applies when there are 2+ members (solo owner doesn't need self-approval).
+	if isCompleted && !wasCompleted && board.RequireVotes {
+		var memberCount int64
+		database.DB.Model(&models.BoardMember{}).Where("board_id = ?", board.ID).Count(&memberCount)
+		if memberCount >= 2 {
+			var voteCount int64
+			database.DB.Model(&models.Vote{}).Where("goal_id = ?", goal.ID).Count(&voteCount)
+			if int(voteCount) < board.VoteThreshold {
+				remaining := board.VoteThreshold - int(voteCount)
+				return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+					"error":       fmt.Sprintf("needs %d more vote(s) to complete", remaining),
+					"votesNeeded": remaining,
+				})
+			}
 		}
 	}
 

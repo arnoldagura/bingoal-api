@@ -24,6 +24,7 @@ const (
 	EventBoardUpdated   = "board_updated"
 	EventCommentAdded   = "comment_added"
 	EventCommentDeleted = "comment_deleted"
+	EventVoteUpdated    = "vote_updated"
 )
 
 // WSEvent is the JSON message sent to connected clients

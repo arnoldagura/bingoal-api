@@ -163,18 +163,47 @@ func GetBoard(c *fiber.Ctx) error {
 			GoalID uuid.UUID
 			Count  int
 		}
-		var rows []countRow
+
+		// Batch comment counts
+		var commentRows []countRow
 		database.DB.Model(&models.Comment{}).
 			Select("goal_id, COUNT(*) as count").
 			Where("goal_id IN ?", goalIDs).
 			Group("goal_id").
-			Scan(&rows)
-		countMap := make(map[uuid.UUID]int)
-		for _, r := range rows {
-			countMap[r.GoalID] = r.Count
+			Scan(&commentRows)
+		commentMap := make(map[uuid.UUID]int)
+		for _, r := range commentRows {
+			commentMap[r.GoalID] = r.Count
 		}
+
+		// Batch vote counts
+		var voteRows []countRow
+		database.DB.Model(&models.Vote{}).
+			Select("goal_id, COUNT(*) as count").
+			Where("goal_id IN ?", goalIDs).
+			Group("goal_id").
+			Scan(&voteRows)
+		voteMap := make(map[uuid.UUID]int)
+		for _, r := range voteRows {
+			voteMap[r.GoalID] = r.Count
+		}
+
+		// User's own votes
+		var userVotedIDs []uuid.UUID
+		database.DB.Model(&models.Vote{}).
+			Select("goal_id").
+			Where("goal_id IN ? AND user_id = ?", goalIDs, userID).
+			Pluck("goal_id", &userVotedIDs)
+		userVotedSet := make(map[uuid.UUID]bool)
+		for _, id := range userVotedIDs {
+			userVotedSet[id] = true
+		}
+
 		for i := range board.Goals {
-			board.Goals[i].CommentCount = countMap[board.Goals[i].ID]
+			gid := board.Goals[i].ID
+			board.Goals[i].CommentCount = commentMap[gid]
+			board.Goals[i].VoteCount = voteMap[gid]
+			board.Goals[i].UserVoted = userVotedSet[gid]
 		}
 	}
 
@@ -287,6 +316,13 @@ func UpdateBoard(c *fiber.Ctx) error {
 			Where("user_id = ? AND id != ?", userID, boardID).
 			Update("is_default", false)
 		board.IsDefault = true
+	}
+
+	if req.RequireVotes != nil {
+		board.RequireVotes = *req.RequireVotes
+	}
+	if req.VoteThreshold != nil && *req.VoteThreshold > 0 {
+		board.VoteThreshold = *req.VoteThreshold
 	}
 
 	if err := database.DB.Save(&board).Error; err != nil {

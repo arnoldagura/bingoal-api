@@ -18,6 +18,8 @@ type Board struct {
 	MaxMembers       int            `json:"maxMembers" gorm:"not null;default:5"`
 	GraceSquareTitle *string        `json:"graceSquareTitle" gorm:"default:null"`
 	IsDefault        bool           `json:"isDefault" gorm:"default:false"`
+	RequireVotes     bool           `json:"requireVotes" gorm:"default:false"`
+	VoteThreshold    int            `json:"voteThreshold" gorm:"default:3"`
 	CreatedAt time.Time      `json:"createdAt"`
 	UpdatedAt time.Time      `json:"updatedAt"`
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
@@ -44,8 +46,10 @@ type CreateBoardRequest struct {
 }
 
 type UpdateBoardRequest struct {
-	Title     *string `json:"title"`
-	IsDefault *bool   `json:"isDefault"`
+	Title         *string `json:"title"`
+	IsDefault     *bool   `json:"isDefault"`
+	RequireVotes  *bool   `json:"requireVotes"`
+	VoteThreshold *int    `json:"voteThreshold"`
 }
 
 type BoardSummary struct {

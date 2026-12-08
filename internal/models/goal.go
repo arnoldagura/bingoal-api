@@ -31,8 +31,10 @@ type Goal struct {
 	Memories      []GoalMemory   `json:"memories,omitempty" gorm:"foreignKey:GoalID"`
 
 	// Transient fields — populated by API, not stored in DB
-	CompletedByCount int `json:"completedByCount,omitempty" gorm:"-"`
-	CommentCount     int `json:"commentCount,omitempty" gorm:"-"`
+	CompletedByCount int  `json:"completedByCount,omitempty" gorm:"-"`
+	CommentCount     int  `json:"commentCount,omitempty" gorm:"-"`
+	VoteCount        int  `json:"voteCount,omitempty" gorm:"-"`
+	UserVoted        bool `json:"userVoted,omitempty" gorm:"-"`
 }
 
 func (g *Goal) BeforeCreate(tx *gorm.DB) error {

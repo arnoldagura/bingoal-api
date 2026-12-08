@@ -63,6 +63,8 @@ func Setup(app *fiber.App) {
 	goals.Post("/:id/comments", handlers.AddComment)
 	goals.Get("/:id/comments", handlers.GetGoalComments)
 	goals.Delete("/:id/comments/:commentId", handlers.DeleteComment)
+	goals.Post("/:id/votes", handlers.ToggleVote)
+	goals.Get("/:id/votes", handlers.GetGoalVotes)
 
 	// Notifications
 	notifications := protected.Group("/notifications")
