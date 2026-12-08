@@ -18,9 +18,6 @@ type Claims struct {
 
 func GenerateToken(userID uuid.UUID, email string) (string, error) {
 	secret := os.Getenv("JWT_SECRET")
-	if secret == "" {
-		secret = "your-secret-key-change-in-production"
-	}
 
 	claims := Claims{
 		UserID: userID,
@@ -53,9 +50,6 @@ func Protected() fiber.Handler {
 		}
 
 		secret := os.Getenv("JWT_SECRET")
-		if secret == "" {
-			secret = "your-secret-key-change-in-production"
-		}
 
 		token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(t *jwt.Token) (interface{}, error) {
 			return []byte(secret), nil

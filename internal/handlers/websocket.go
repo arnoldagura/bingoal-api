@@ -22,9 +22,10 @@ const (
 	EventGoalUpdated    = "goal_updated"
 	EventGoalCompleted  = "goal_completed"
 	EventBoardUpdated   = "board_updated"
-	EventCommentAdded   = "comment_added"
-	EventCommentDeleted = "comment_deleted"
-	EventVoteUpdated    = "vote_updated"
+	EventCommentAdded     = "comment_added"
+	EventCommentDeleted   = "comment_deleted"
+	EventVoteUpdated      = "vote_updated"
+	EventPerspectiveAdded = "perspective_added"
 )
 
 // WSEvent is the JSON message sent to connected clients
@@ -130,9 +131,6 @@ func WebSocketUpgrade() fiber.Handler {
 		}
 
 		secret := os.Getenv("JWT_SECRET")
-		if secret == "" {
-			secret = "your-secret-key-change-in-production"
-		}
 
 		token, err := jwt.ParseWithClaims(tokenString, &middleware.Claims{}, func(t *jwt.Token) (interface{}, error) {
 			return []byte(secret), nil

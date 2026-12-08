@@ -36,17 +36,17 @@ func (b *Board) BeforeCreate(tx *gorm.DB) error {
 
 // Board DTOs
 type CreateBoardRequest struct {
-	Title            string  `json:"title" validate:"required"`
+	Title            string  `json:"title" validate:"required,max=200"`
 	Year             int     `json:"year"`
 	GridSize         int     `json:"gridSize"`
-	Category         *string `json:"category"`
-	BoardType        string  `json:"boardType"` // personal (default), shared
+	Category         *string `json:"category" validate:"omitempty,max=50"`
+	BoardType        string  `json:"boardType" validate:"omitempty,max=20"` // personal (default), shared
 	MaxMembers       int     `json:"maxMembers"`
-	GraceSquareTitle *string `json:"graceSquareTitle"`
+	GraceSquareTitle *string `json:"graceSquareTitle" validate:"omitempty,max=200"`
 }
 
 type UpdateBoardRequest struct {
-	Title         *string `json:"title"`
+	Title         *string `json:"title" validate:"omitempty,max=200"`
 	IsDefault     *bool   `json:"isDefault"`
 	RequireVotes  *bool   `json:"requireVotes"`
 	VoteThreshold *int    `json:"voteThreshold"`

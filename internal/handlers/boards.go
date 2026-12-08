@@ -221,9 +221,9 @@ func CreateBoard(c *fiber.Ctx) error {
 		})
 	}
 
-	if req.Title == "" {
+	if req.Title == "" || len(req.Title) > 200 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Title is required",
+			"error": "Title is required and must be under 200 characters",
 		})
 	}
 
@@ -233,8 +233,8 @@ func CreateBoard(c *fiber.Ctx) error {
 	}
 
 	gridSize := req.GridSize
-	if gridSize != 3 && gridSize != 7 {
-		gridSize = 5 // Default to 5x5
+	if gridSize != 3 && gridSize != 4 && gridSize != 5 && gridSize != 7 {
+		gridSize = 5
 	}
 
 	var count int64
@@ -268,7 +268,6 @@ func CreateBoard(c *fiber.Ctx) error {
 		})
 	}
 
-	// Auto-create board member with owner role
 	member := models.BoardMember{
 		BoardID: board.ID,
 		UserID:  userID,
@@ -311,7 +310,6 @@ func UpdateBoard(c *fiber.Ctx) error {
 	}
 
 	if req.IsDefault != nil && *req.IsDefault {
-		// Unset other boards as default
 		database.DB.Model(&models.Board{}).
 			Where("user_id = ? AND id != ?", userID, boardID).
 			Update("is_default", false)

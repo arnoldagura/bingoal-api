@@ -50,5 +50,6 @@ func Migrate() error {
 		&models.GoalMember{},
 		&models.MiniGoalMember{},
 		&models.GoalMemory{},
+		&models.SharedReflection{},
 	)
 }

@@ -5,7 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"mime"
+	"net/http"
 	"path/filepath"
 	"strings"
 
@@ -57,13 +57,23 @@ func UploadImage(c *fiber.Ctx) error {
 		})
 	}
 
+	// Validate file content by checking magic bytes (MIME sniffing)
+	detectedType := http.DetectContentType(data)
+	allowedMIME := map[string]bool{
+		"image/jpeg": true,
+		"image/png":  true,
+		"image/webp": true,
+	}
+	if !allowedMIME[detectedType] {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "File content does not match an allowed image type",
+		})
+	}
+
 	// Upload to Cloudflare R2
 	cfg := config.Load()
 	filename := fmt.Sprintf("%s%s", uuid.New().String(), ext)
-	contentType := mime.TypeByExtension(ext)
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
+	contentType := detectedType
 
 	r2Endpoint := fmt.Sprintf("https://%s.r2.cloudflarestorage.com", cfg.R2AccountID)
 	s3Client := s3.NewFromConfig(aws.Config{

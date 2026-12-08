@@ -1,16 +1,30 @@
 package routes
 
 import (
+	"time"
+
 	"github.com/arnold/bingoals-api/internal/handlers"
 	"github.com/arnold/bingoals-api/internal/middleware"
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/limiter"
 	"github.com/gofiber/websocket/v2"
 )
 
 func Setup(app *fiber.App) {
 	api := app.Group("/api")
 
-	auth := api.Group("/auth")
+	// Rate limit auth endpoints: 10 requests per minute per IP
+	authLimiter := limiter.New(limiter.Config{
+		Max:        10,
+		Expiration: 1 * time.Minute,
+		LimitReached: func(c *fiber.Ctx) error {
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{
+				"error": "Too many requests, please try again later",
+			})
+		},
+	})
+
+	auth := api.Group("/auth", authLimiter)
 	auth.Post("/register", handlers.Register)
 	auth.Post("/login", handlers.Login)
 	auth.Post("/google", handlers.GoogleLogin)
@@ -65,6 +79,8 @@ func Setup(app *fiber.App) {
 	goals.Delete("/:id/comments/:commentId", handlers.DeleteComment)
 	goals.Post("/:id/votes", handlers.ToggleVote)
 	goals.Get("/:id/votes", handlers.GetGoalVotes)
+	goals.Post("/:id/perspectives", handlers.UpsertPerspective)
+	goals.Get("/:id/perspectives", handlers.GetPerspectives)
 
 	// Notifications
 	notifications := protected.Group("/notifications")

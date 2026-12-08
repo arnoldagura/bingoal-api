@@ -30,6 +30,12 @@ func Register(c *fiber.Ctx) error {
 		})
 	}
 
+	if len(req.Password) < 8 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Password must be at least 8 characters",
+		})
+	}
+
 	// Check if user exists
 	var existingUser models.User
 	if err := database.DB.Where("email = ?", req.Email).First(&existingUser).Error; err == nil {
@@ -161,16 +167,16 @@ func UpdateProfile(c *fiber.Ctx) error {
 		})
 	}
 
-	if req.DisplayName != nil {
+	if req.DisplayName != nil && len(*req.DisplayName) <= 100 {
 		user.DisplayName = *req.DisplayName
 	}
-	if req.AvatarURL != nil {
+	if req.AvatarURL != nil && len(*req.AvatarURL) <= 500 {
 		user.AvatarURL = *req.AvatarURL
 	}
-	if req.Bio != nil {
+	if req.Bio != nil && len(*req.Bio) <= 500 {
 		user.Bio = *req.Bio
 	}
-	if req.Name != nil {
+	if req.Name != nil && len(*req.Name) <= 100 {
 		user.Name = *req.Name
 	}
 
@@ -198,11 +204,27 @@ func UpdateProfile(c *fiber.Ctx) error {
 }
 
 func GetUserProfile(c *fiber.Ctx) error {
+	requesterID := middleware.GetUserID(c)
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Invalid user ID",
 		})
+	}
+
+	// Users can view their own profile, or profiles of users they share a board with
+	if id != requesterID {
+		var sharedCount int64
+		database.DB.Raw(`
+			SELECT COUNT(*) FROM board_members bm1
+			JOIN board_members bm2 ON bm1.board_id = bm2.board_id
+			WHERE bm1.user_id = ? AND bm2.user_id = ?
+		`, requesterID, id).Scan(&sharedCount)
+		if sharedCount == 0 {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error": "User not found",
+			})
+		}
 	}
 
 	var user models.User
