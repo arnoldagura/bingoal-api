@@ -95,7 +95,8 @@ func UpdateGoal(c *fiber.Ctx) error {
 	}
 
 	// Clear goal: when title is set to empty string, reset everything
-	if req.Title != nil && *req.Title == "" {
+	clearing := req.Title != nil && *req.Title == ""
+	if clearing {
 		goal.Description = nil
 		goal.Icon = nil
 		goal.ImageURL = nil
@@ -104,26 +105,7 @@ func UpdateGoal(c *fiber.Ctx) error {
 		goal.IsCompleted = false
 		goal.Progress = 0
 		goal.CompletedAt = nil
-		// Delete associated mini-goals, reflection, and per-member state
-		if !isNew {
-			// Delete MiniGoalMember rows for this goal's mini-goals
-			var miniGoalIDs []uuid.UUID
-			database.DB.Model(&models.MiniGoal{}).Where("goal_id = ?", goal.ID).Pluck("id", &miniGoalIDs)
-			if len(miniGoalIDs) > 0 {
-				database.DB.Where("mini_goal_id IN ?", miniGoalIDs).Delete(&models.MiniGoalMember{})
-			}
-			database.DB.Where("goal_id = ?", goal.ID).Delete(&models.MiniGoal{})
-			// Remove for good: a goal can have only one entry, so a hidden one would block the next
-			if err := database.DB.Unscoped().Where("goal_id = ?", goal.ID).Delete(&models.Reflection{}).Error; err != nil {
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-					"error": "Failed to clear goal",
-				})
-			}
-			// Reset rather than delete: the row remembers that gems were already paid
-			database.DB.Model(&models.GoalMember{}).Where("goal_id = ?", goal.ID).Updates(map[string]any{
-				"status": "not_started", "is_completed": false, "progress": 0, "completed_at": nil,
-			})
-		}
+		goal.CompletedBy = nil
 	}
 
 	if isNew {
@@ -133,7 +115,15 @@ func UpdateGoal(c *fiber.Ctx) error {
 			})
 		}
 	} else {
-		if err := database.DB.Save(&goal).Error; err != nil {
+		err := database.DB.Transaction(func(tx *gorm.DB) error {
+			if clearing {
+				if err := deleteGoalContent(tx, goal.ID); err != nil {
+					return err
+				}
+			}
+			return tx.Save(&goal).Error
+		})
+		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to update goal",
 			})

@@ -483,3 +483,76 @@ func TestApprovalsNeededNeverExceedMembers(t *testing.T) {
 		t.Errorf("with every member approving = %d %v, want 200", status, body)
 	}
 }
+
+func (a *testAPI) list(u testUser, path string) []any {
+	a.t.Helper()
+	req := httptest.NewRequest("GET", path, nil)
+	req.Header.Set("Authorization", "Bearer "+u.token)
+	res, err := a.app.Test(req, 5000)
+	if err != nil {
+		a.t.Fatalf("GET %s: %v", path, err)
+	}
+	defer res.Body.Close()
+	var out []any
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil || res.StatusCode != http.StatusOK {
+		a.t.Fatalf("GET %s = %d, %v", path, res.StatusCode, err)
+	}
+	return out
+}
+
+func TestClearedSquareStartsFresh(t *testing.T) {
+	api := newTestAPI(t)
+	owner, member := api.user("owner"), api.user("member")
+	boardID := api.board(owner, "shared")
+	api.addMember(boardID, member)
+	oldID := api.goal(owner, boardID, 0, "Old goal")
+	keptID := api.goal(owner, boardID, 1, "Untouched goal")
+	api.do(owner, "PUT", "/api/boards/"+boardID, fiber.Map{"requireVotes": true, "voteThreshold": 1})
+
+	lists := func(goalID string, position int) map[string]string {
+		return map[string]string{
+			"votes":        "/api/goals/" + goalID + "/votes",
+			"comments":     "/api/goals/" + goalID + "/comments",
+			"perspectives": "/api/goals/" + goalID + "/perspectives",
+			"reactions":    "/api/goals/" + goalID + "/reactions",
+			"photos":       fmt.Sprintf("/api/boards/%s/goals/%d/memories", boardID, position),
+		}
+	}
+	bodies := map[string]fiber.Map{
+		"votes":        {},
+		"comments":     {"text": "Nice"},
+		"perspectives": {"text": "Fun"},
+		"reactions":    {"type": "fire"},
+		"photos":       {"imageUrl": "https://example.com/a.jpg", "label": "Day 1"},
+	}
+	for position, goalID := range []string{oldID, keptID} {
+		for name, path := range lists(goalID, position) {
+			if status, body := api.do(member, "POST", path, bodies[name]); status >= 300 {
+				t.Fatalf("add %s = %d %v", name, status, body)
+			}
+			if got := len(api.list(owner, path)); got != 1 {
+				t.Fatalf("%s before clearing = %d, want 1", name, got)
+			}
+		}
+	}
+
+	api.goal(owner, boardID, 0, "")
+	newID := api.goal(owner, boardID, 0, "New goal")
+
+	for name, path := range lists(newID, 0) {
+		if got := len(api.list(owner, path)); got != 0 {
+			t.Errorf("%s on the reused square = %d, want 0", name, got)
+		}
+	}
+	for name, path := range lists(keptID, 1) {
+		if got := len(api.list(owner, path)); got != 1 {
+			t.Errorf("%s on the other goal = %d, want 1", name, got)
+		}
+	}
+	if status, _ := api.toggle(owner, boardID, 0); status != http.StatusForbidden {
+		t.Errorf("completing the new goal without votes = %d, want 403", status)
+	}
+	if status, body := api.do(member, "POST", "/api/goals/"+newID+"/votes", nil); status != http.StatusCreated {
+		t.Errorf("voting again after clearing = %d %v, want 201", status, body)
+	}
+}
