@@ -439,3 +439,47 @@ func TestClearedGoalsAreNotCounted(t *testing.T) {
 		t.Errorf("goalCount = %d, want 1", boards[0].GoalCount)
 	}
 }
+
+func TestJournalWorksAfterSquareIsReused(t *testing.T) {
+	api := newTestAPI(t)
+	owner := api.user("owner")
+	boardID := api.board(owner, "personal")
+	journal := "/api/boards/" + boardID + "/goals/0/reflection"
+
+	api.goal(owner, boardID, 0, "Old goal")
+	if status, body := api.do(owner, "PUT", journal, fiber.Map{"notes": "old", "victories": "old win"}); status != http.StatusOK {
+		t.Fatalf("first entry = %d %v, want 200", status, body)
+	}
+	api.goal(owner, boardID, 0, "")
+	api.goal(owner, boardID, 0, "New goal")
+
+	status, body := api.do(owner, "PUT", journal, fiber.Map{"notes": "new"})
+	if status != http.StatusOK {
+		t.Fatalf("entry on the reused square = %d %v, want 200", status, body)
+	}
+	if body["notes"] != "new" || body["victories"] != nil {
+		t.Errorf("entry = %v, want only the new notes", body)
+	}
+}
+
+func TestApprovalsNeededNeverExceedMembers(t *testing.T) {
+	api := newTestAPI(t)
+	owner, stays, leaves := api.user("owner"), api.user("stays"), api.user("leaves")
+	boardID := api.board(owner, "shared")
+	api.addMember(boardID, stays)
+	api.addMember(boardID, leaves)
+	goalID := api.goal(owner, boardID, 0, "Trip")
+	api.do(owner, "PUT", "/api/boards/"+boardID, fiber.Map{"requireVotes": true, "voteThreshold": 3})
+	if status, body := api.do(leaves, "POST", "/api/boards/"+boardID+"/leave", nil); status != http.StatusNoContent {
+		t.Fatalf("leave = %d %v, want 204", status, body)
+	}
+
+	api.do(owner, "POST", "/api/goals/"+goalID+"/votes", nil)
+	if status, body := api.toggle(owner, boardID, 0); status != http.StatusForbidden || body["votesNeeded"] != 1.0 {
+		t.Errorf("with 1 of 2 members approving = %d %v, want 403 and 1 vote needed", status, body)
+	}
+	api.do(stays, "POST", "/api/goals/"+goalID+"/votes", nil)
+	if status, body := api.toggle(owner, boardID, 0); status != http.StatusOK {
+		t.Errorf("with every member approving = %d %v, want 200", status, body)
+	}
+}

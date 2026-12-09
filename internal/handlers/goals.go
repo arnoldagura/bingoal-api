@@ -113,7 +113,12 @@ func UpdateGoal(c *fiber.Ctx) error {
 				database.DB.Where("mini_goal_id IN ?", miniGoalIDs).Delete(&models.MiniGoalMember{})
 			}
 			database.DB.Where("goal_id = ?", goal.ID).Delete(&models.MiniGoal{})
-			database.DB.Where("goal_id = ?", goal.ID).Delete(&models.Reflection{})
+			// Remove for good: a goal can have only one entry, so a hidden one would block the next
+			if err := database.DB.Unscoped().Where("goal_id = ?", goal.ID).Delete(&models.Reflection{}).Error; err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+					"error": "Failed to clear goal",
+				})
+			}
 			// Reset rather than delete: the row remembers that gems were already paid
 			database.DB.Model(&models.GoalMember{}).Where("goal_id = ?", goal.ID).Updates(map[string]any{
 				"status": "not_started", "is_completed": false, "progress": 0, "completed_at": nil,
@@ -230,8 +235,8 @@ func nextGoalStatus(current string, progress int, goalID uuid.UUID, requested *b
 	return "completed"
 }
 
-// votesRemaining returns how many approvals a goal still needs. Boards with a
-// single member need none.
+// votesRemaining returns how many approvals a goal still needs: never more than
+// the board has members, and none on a board with a single member.
 func votesRemaining(board models.Board, goalID uuid.UUID) int {
 	if !board.RequireVotes {
 		return 0
@@ -242,7 +247,7 @@ func votesRemaining(board models.Board, goalID uuid.UUID) int {
 		return 0
 	}
 	database.DB.Model(&models.Vote{}).Where("goal_id = ?", goalID).Count(&voteCount)
-	return max(0, board.VoteThreshold-int(voteCount))
+	return max(0, min(board.VoteThreshold, int(memberCount))-int(voteCount))
 }
 
 // toggleGoalPersonal handles completion on personal boards.
