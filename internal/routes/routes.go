@@ -28,6 +28,7 @@ func Setup(app *fiber.App) {
 	auth.Post("/register", handlers.Register)
 	auth.Post("/login", handlers.Login)
 	auth.Post("/google", handlers.GoogleLogin)
+	auth.Post("/apple", handlers.AppleLogin)
 
 	protected := api.Group("/", middleware.Protected())
 

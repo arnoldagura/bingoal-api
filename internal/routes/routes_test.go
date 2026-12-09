@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -36,9 +38,19 @@ type testUser struct {
 func newTestAPI(t *testing.T) *testAPI {
 	t.Helper()
 	t.Setenv("JWT_SECRET", "test-only-secret")
-	dsn := filepath.Join(t.TempDir(), "test.db") + "?_busy_timeout=5000&_journal_mode=WAL"
+	// Tests use a fresh SQLite file, or a throwaway Postgres database when
+	// TEST_DATABASE_URL is set (its public schema is wiped for every test).
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		dsn = filepath.Join(t.TempDir(), "test.db") + "?_busy_timeout=5000&_journal_mode=WAL"
+	}
 	if err := database.Connect(&config.Config{DatabaseURL: dsn}); err != nil {
 		t.Fatalf("connect: %v", err)
+	}
+	if strings.HasPrefix(dsn, "postgres") {
+		if err := database.DB.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public").Error; err != nil {
+			t.Fatalf("reset schema: %v", err)
+		}
 	}
 	if err := database.Migrate(); err != nil {
 		t.Fatalf("migrate: %v", err)

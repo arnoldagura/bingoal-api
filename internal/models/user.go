@@ -12,6 +12,7 @@ type User struct {
 	Email          string         `json:"email" gorm:"uniqueIndex;not null"`
 	Password       string         `json:"-"`
 	AuthProvider   string         `json:"authProvider" gorm:"default:email"`
+	AppleSub       *string        `json:"-" gorm:"uniqueIndex"` // Apple's stable user id, set once linked
 	Name           string         `json:"name"`
 	DisplayName    string         `json:"displayName"`
 	AvatarURL      string         `json:"avatarUrl"`
@@ -59,6 +60,11 @@ type LoginRequest struct {
 
 type GoogleAuthRequest struct {
 	IDToken string `json:"idToken" validate:"required"`
+}
+
+type AppleAuthRequest struct {
+	IdentityToken string `json:"identityToken" validate:"required"`
+	Name          string `json:"name" validate:"max=100"` // Apple sends the name only on first sign-in
 }
 
 type UpdateProfileRequest struct {
