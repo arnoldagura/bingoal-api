@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/arnold/bingoals-api/internal/database"
 	"github.com/arnold/bingoals-api/internal/middleware"
@@ -14,6 +16,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 func Register(c *fiber.Ctx) error {
@@ -332,6 +335,123 @@ func GoogleLogin(c *fiber.Ctx) error {
 		Token: token,
 		User:  user,
 	})
+}
+
+// AppleLogin signs a user in with an Apple identity token from the iOS app.
+// It finds the user by Apple id, then by email (linking the account), and
+// otherwise creates one. The response matches GoogleLogin's.
+func AppleLogin(c *fiber.Ctx) error {
+	var req models.AppleAuthRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid request body",
+		})
+	}
+
+	if req.IdentityToken == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Identity token is required",
+		})
+	}
+
+	claims, err := verifyAppleIdentityToken(req.IdentityToken)
+	if err != nil {
+		log.Printf("Apple token verification failed: %v", err)
+		if errors.Is(err, errAppleKeysUnavailable) {
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+				"error": "Could not reach Apple, please try again",
+			})
+		}
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"error": "Invalid Apple token",
+		})
+	}
+
+	user, err := findOrCreateAppleUser(claims, req.Name)
+	switch {
+	case errors.Is(err, errAppleNoEmail):
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Email not available from Apple account",
+		})
+	case errors.Is(err, errAppleLinkedElsewhere):
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+			"error": "This email is already linked to a different Apple ID",
+		})
+	case err != nil:
+		log.Printf("Apple sign-in user lookup failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to sign in with Apple",
+		})
+	}
+
+	token, err := middleware.GenerateToken(user.ID, user.Email)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to generate token",
+		})
+	}
+
+	return c.JSON(models.AuthResponse{
+		Token: token,
+		User:  user,
+	})
+}
+
+var (
+	errAppleNoEmail         = errors.New("apple token has no verified email")
+	errAppleLinkedElsewhere = errors.New("email is linked to another Apple ID")
+)
+
+// findOrCreateAppleUser looks the user up by Apple id, then by email, and
+// creates a new "apple" user when neither matches.
+func findOrCreateAppleUser(claims *appleClaims, name string) (models.User, error) {
+	var user models.User
+	err := database.DB.Where("apple_sub = ?", claims.Subject).First(&user).Error
+	if err == nil || !errors.Is(err, gorm.ErrRecordNotFound) {
+		return user, err
+	}
+
+	email := claims.verifiedEmail()
+	if email == "" {
+		return models.User{}, errAppleNoEmail
+	}
+
+	err = database.DB.Where("email = ?", email).First(&user).Error
+	if err == nil {
+		return linkAppleID(user, claims.Subject)
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return models.User{}, err
+	}
+
+	sub := claims.Subject
+	user = models.User{
+		Email:        email,
+		Name:         appleUserName(name, email),
+		AuthProvider: "apple",
+		AppleSub:     &sub,
+	}
+	return user, database.DB.Create(&user).Error
+}
+
+// linkAppleID records the Apple id on an account first made another way.
+func linkAppleID(user models.User, sub string) (models.User, error) {
+	if user.AppleSub != nil {
+		return models.User{}, errAppleLinkedElsewhere
+	}
+	if err := database.DB.Model(&user).Update("apple_sub", sub).Error; err != nil {
+		return models.User{}, err
+	}
+	return user, nil
+}
+
+// appleUserName uses the name the app sent, or the part of the email before "@".
+func appleUserName(name, email string) string {
+	if name = strings.TrimSpace(name); name != "" && utf8.RuneCountInString(name) <= 100 {
+		return name
+	}
+	local, _, _ := strings.Cut(email, "@")
+	return local
 }
 
 // verifyGoogleIDToken verifies a Google ID token using Google's tokeninfo endpoint
