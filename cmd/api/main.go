@@ -37,14 +37,18 @@ func main() {
 	services.InitPush(cfg.FCMServiceAccount)
 
 	// Create Fiber app
-	app := fiber.New(fiber.Config{
-		AppName: "Bingoals API",
-	})
+	app := routes.NewApp()
 
 	// Middleware
 	app.Use(logger.New())
+
+	// CORS — restrict origins in production via ALLOWED_ORIGINS env var
+	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
+	if allowedOrigins == "" {
+		allowedOrigins = "http://localhost:3000,http://localhost:8080"
+	}
 	app.Use(cors.New(cors.Config{
-		AllowOrigins: "*",
+		AllowOrigins: allowedOrigins,
 		AllowHeaders: "Origin, Content-Type, Accept, Authorization",
 		AllowMethods: "GET, POST, PUT, DELETE, PATCH",
 	}))

@@ -1,7 +1,10 @@
 package database
 
 import (
+	"log"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/arnold/bingoals-api/internal/config"
 	"github.com/arnold/bingoals-api/internal/models"
@@ -24,7 +27,12 @@ func Connect(cfg *config.Config) error {
 	}
 
 	db, err := gorm.Open(dialector, &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Info),
+		Logger: logger.New(log.New(os.Stdout, "", log.LstdFlags), logger.Config{
+			SlowThreshold:             200 * time.Millisecond,
+			LogLevel:                  logger.Warn,
+			IgnoreRecordNotFoundError: true,
+			ParameterizedQueries:      true, // keep users' goals out of the logs
+		}),
 	})
 	if err != nil {
 		return err
@@ -35,7 +43,10 @@ func Connect(cfg *config.Config) error {
 }
 
 func Migrate() error {
-	return DB.AutoMigrate(
+	needsRewardBackfill := DB.Migrator().HasTable(&models.Goal{}) &&
+		!DB.Migrator().HasColumn(&models.Goal{}, "RewardedAt")
+
+	if err := DB.AutoMigrate(
 		&models.User{},
 		&models.Board{},
 		&models.Goal{},
@@ -50,5 +61,26 @@ func Migrate() error {
 		&models.GoalMember{},
 		&models.MiniGoalMember{},
 		&models.GoalMemory{},
-	)
+		&models.SharedReflection{},
+		&models.Vote{},
+	); err != nil {
+		return err
+	}
+
+	if needsRewardBackfill {
+		return backfillRewards()
+	}
+	return nil
+}
+
+// backfillRewards marks goals completed before rewards were tracked as paid.
+func backfillRewards() error {
+	for _, model := range []any{&models.Goal{}, &models.GoalMember{}} {
+		if err := DB.Model(model).
+			Where("completed_at IS NOT NULL").
+			UpdateColumn("rewarded_at", gorm.Expr("completed_at")).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

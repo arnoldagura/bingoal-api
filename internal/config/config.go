@@ -1,6 +1,9 @@
 package config
 
-import "os"
+import (
+	"log"
+	"os"
+)
 
 type Config struct {
 	DatabaseURL       string
@@ -18,7 +21,7 @@ type Config struct {
 func Load() *Config {
 	return &Config{
 		DatabaseURL:       getEnv("DATABASE_URL", "bingoals.db"),
-		JWTSecret:         getEnv("JWT_SECRET", "your-secret-key-change-in-production"),
+		JWTSecret:         requireEnv("JWT_SECRET"),
 		Port:              getEnv("PORT", "8080"),
 		GoogleClientIDs:   getEnv("GOOGLE_CLIENT_IDS", ""),
 		FCMServiceAccount: getEnv("FCM_SERVICE_ACCOUNT", ""),
@@ -35,4 +38,12 @@ func getEnv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func requireEnv(key string) string {
+	value, exists := os.LookupEnv(key)
+	if !exists || value == "" {
+		log.Fatalf("FATAL: required environment variable %s is not set", key)
+	}
+	return value
 }

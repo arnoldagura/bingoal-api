@@ -26,7 +26,6 @@ type User struct {
 	Boards         []Board        `json:"boards,omitempty" gorm:"foreignKey:UserID"`
 }
 
-
 func (u *User) Level() string {
 	switch {
 	case u.TotalGems >= 2000:
@@ -47,11 +46,10 @@ func (u *User) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// Auth DTOs
 type RegisterRequest struct {
-	Email    string `json:"email" validate:"required,email"`
-	Password string `json:"password" validate:"required,min=6"`
-	Name     string `json:"name"`
+	Email    string `json:"email" validate:"required,email,max=254"`
+	Password string `json:"password" validate:"required,min=8,max=128"`
+	Name     string `json:"name" validate:"max=100"`
 }
 
 type LoginRequest struct {
@@ -64,10 +62,10 @@ type GoogleAuthRequest struct {
 }
 
 type UpdateProfileRequest struct {
-	DisplayName *string `json:"displayName"`
-	AvatarURL   *string `json:"avatarUrl"`
-	Bio         *string `json:"bio"`
-	Name        *string `json:"name"`
+	DisplayName *string `json:"displayName" validate:"omitempty,max=100"`
+	AvatarURL   *string `json:"avatarUrl" validate:"omitempty,max=500"`
+	Bio         *string `json:"bio" validate:"omitempty,max=500"`
+	Name        *string `json:"name" validate:"omitempty,max=100"`
 }
 
 type AuthResponse struct {

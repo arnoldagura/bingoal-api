@@ -1,13 +1,13 @@
 package handlers
 
 import (
-	"time"
 	"github.com/arnold/bingoals-api/internal/database"
 	"github.com/arnold/bingoals-api/internal/middleware"
 	"github.com/arnold/bingoals-api/internal/models"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"time"
 )
 
 func GetBoards(c *fiber.Ctx) error {
@@ -40,40 +40,27 @@ func GetBoards(c *fiber.Ctx) error {
 		})
 	}
 
+	completedByUser := completedSharedGoals(boards, userID)
+
 	// Convert to summaries
 	summaries := make([]models.BoardSummary, len(boards))
 	for i, board := range boards {
-		goalCount := len(board.Goals)
+		goalCount := 0
 		completedCount := 0
 		var completedPositions []int
 
-		if board.BoardType == "shared" && goalCount > 0 {
-			// For shared boards, count from GoalMember table for this user
-			goalIDs := make([]uuid.UUID, goalCount)
-			for j, g := range board.Goals {
-				goalIDs[j] = g.ID
+		for _, goal := range board.Goals {
+			if goal.Title == nil || *goal.Title == "" {
+				continue // cleared goals keep their row
 			}
-			var goalMembers []models.GoalMember
-			database.DB.Model(&models.GoalMember{}).
-				Where("goal_id IN ? AND user_id = ? AND is_completed = true", goalIDs, userID).
-				Find(&goalMembers)
-			completedCount = len(goalMembers)
-			// Map completed goalIDs back to positions
-			completedGoalIDs := make(map[uuid.UUID]bool, len(goalMembers))
-			for _, gm := range goalMembers {
-				completedGoalIDs[gm.GoalID] = true
+			goalCount++
+			done := goal.IsCompleted
+			if board.BoardType == "shared" {
+				done = completedByUser[goal.ID]
 			}
-			for _, g := range board.Goals {
-				if completedGoalIDs[g.ID] {
-					completedPositions = append(completedPositions, g.Position)
-				}
-			}
-		} else {
-			for _, goal := range board.Goals {
-				if goal.IsCompleted {
-					completedCount++
-					completedPositions = append(completedPositions, goal.Position)
-				}
+			if done {
+				completedCount++
+				completedPositions = append(completedPositions, goal.Position)
 			}
 		}
 
@@ -111,6 +98,32 @@ func GetBoards(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(summaries)
+}
+
+// completedSharedGoals returns the goals this user has completed across all the
+// given shared boards, using a single query.
+func completedSharedGoals(boards []models.Board, userID uuid.UUID) map[uuid.UUID]bool {
+	var goalIDs []uuid.UUID
+	for _, board := range boards {
+		if board.BoardType != "shared" {
+			continue
+		}
+		for _, goal := range board.Goals {
+			goalIDs = append(goalIDs, goal.ID)
+		}
+	}
+	completed := make(map[uuid.UUID]bool)
+	if len(goalIDs) == 0 {
+		return completed
+	}
+	var completedIDs []uuid.UUID
+	database.DB.Model(&models.GoalMember{}).
+		Where("goal_id IN ? AND user_id = ? AND is_completed = true", goalIDs, userID).
+		Pluck("goal_id", &completedIDs)
+	for _, id := range completedIDs {
+		completed[id] = true
+	}
+	return completed
 }
 
 func GetBoard(c *fiber.Ctx) error {
@@ -163,24 +176,52 @@ func GetBoard(c *fiber.Ctx) error {
 			GoalID uuid.UUID
 			Count  int
 		}
-		var rows []countRow
+
+		// Batch comment counts
+		var commentRows []countRow
 		database.DB.Model(&models.Comment{}).
 			Select("goal_id, COUNT(*) as count").
 			Where("goal_id IN ?", goalIDs).
 			Group("goal_id").
-			Scan(&rows)
-		countMap := make(map[uuid.UUID]int)
-		for _, r := range rows {
-			countMap[r.GoalID] = r.Count
+			Scan(&commentRows)
+		commentMap := make(map[uuid.UUID]int)
+		for _, r := range commentRows {
+			commentMap[r.GoalID] = r.Count
 		}
+
+		// Batch vote counts
+		var voteRows []countRow
+		database.DB.Model(&models.Vote{}).
+			Select("goal_id, COUNT(*) as count").
+			Where("goal_id IN ?", goalIDs).
+			Group("goal_id").
+			Scan(&voteRows)
+		voteMap := make(map[uuid.UUID]int)
+		for _, r := range voteRows {
+			voteMap[r.GoalID] = r.Count
+		}
+
+		// User's own votes
+		var userVotedIDs []uuid.UUID
+		database.DB.Model(&models.Vote{}).
+			Select("goal_id").
+			Where("goal_id IN ? AND user_id = ?", goalIDs, userID).
+			Pluck("goal_id", &userVotedIDs)
+		userVotedSet := make(map[uuid.UUID]bool)
+		for _, id := range userVotedIDs {
+			userVotedSet[id] = true
+		}
+
 		for i := range board.Goals {
-			board.Goals[i].CommentCount = countMap[board.Goals[i].ID]
+			gid := board.Goals[i].ID
+			board.Goals[i].CommentCount = commentMap[gid]
+			board.Goals[i].VoteCount = voteMap[gid]
+			board.Goals[i].UserVoted = userVotedSet[gid]
 		}
 	}
 
 	return c.JSON(board)
 }
-
 
 func CreateBoard(c *fiber.Ctx) error {
 	userID := middleware.GetUserID(c)
@@ -192,9 +233,9 @@ func CreateBoard(c *fiber.Ctx) error {
 		})
 	}
 
-	if req.Title == "" {
+	if req.Title == "" || len(req.Title) > 200 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Title is required",
+			"error": "Title is required and must be under 200 characters",
 		})
 	}
 
@@ -204,8 +245,8 @@ func CreateBoard(c *fiber.Ctx) error {
 	}
 
 	gridSize := req.GridSize
-	if gridSize != 3 && gridSize != 7 {
-		gridSize = 5 // Default to 5x5
+	if gridSize != 3 && gridSize != 4 && gridSize != 5 && gridSize != 7 {
+		gridSize = 5
 	}
 
 	var count int64
@@ -239,7 +280,6 @@ func CreateBoard(c *fiber.Ctx) error {
 		})
 	}
 
-	// Auto-create board member with owner role
 	member := models.BoardMember{
 		BoardID: board.ID,
 		UserID:  userID,
@@ -282,11 +322,17 @@ func UpdateBoard(c *fiber.Ctx) error {
 	}
 
 	if req.IsDefault != nil && *req.IsDefault {
-		// Unset other boards as default
 		database.DB.Model(&models.Board{}).
 			Where("user_id = ? AND id != ?", userID, boardID).
 			Update("is_default", false)
 		board.IsDefault = true
+	}
+
+	if req.RequireVotes != nil {
+		board.RequireVotes = *req.RequireVotes
+	}
+	if req.VoteThreshold != nil && *req.VoteThreshold > 0 {
+		board.VoteThreshold = *req.VoteThreshold
 	}
 
 	if err := database.DB.Save(&board).Error; err != nil {

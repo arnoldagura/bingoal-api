@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/websocket/v2"
@@ -17,13 +18,15 @@ import (
 
 // Event types sent over WebSocket
 const (
-	EventMemberJoined   = "member_joined"
-	EventMemberLeft     = "member_left"
-	EventGoalUpdated    = "goal_updated"
-	EventGoalCompleted  = "goal_completed"
-	EventBoardUpdated   = "board_updated"
-	EventCommentAdded   = "comment_added"
-	EventCommentDeleted = "comment_deleted"
+	EventMemberJoined     = "member_joined"
+	EventMemberLeft       = "member_left"
+	EventGoalUpdated      = "goal_updated"
+	EventGoalCompleted    = "goal_completed"
+	EventBoardUpdated     = "board_updated"
+	EventCommentAdded     = "comment_added"
+	EventCommentDeleted   = "comment_deleted"
+	EventVoteUpdated      = "vote_updated"
+	EventPerspectiveAdded = "perspective_added"
 )
 
 // WSEvent is the JSON message sent to connected clients
@@ -36,8 +39,20 @@ type WSEvent struct {
 
 // connection wraps a websocket connection with its user ID
 type connection struct {
-	conn   *websocket.Conn
-	userID uuid.UUID
+	conn    *websocket.Conn
+	userID  uuid.UUID
+	writeMu sync.Mutex // the library allows only one writer at a time
+}
+
+const writeTimeout = 5 * time.Second
+
+func (c *connection) send(msg []byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if err := c.conn.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
+		return err
+	}
+	return c.conn.WriteMessage(websocket.TextMessage, msg)
 }
 
 // Hub manages WebSocket connections per board
@@ -75,17 +90,33 @@ func (h *Hub) unregister(boardID uuid.UUID, conn *connection) {
 	}
 }
 
-// Broadcast sends an event to all connections in a board room, excluding the sender
-func (h *Hub) Broadcast(boardID uuid.UUID, excludeUserID uuid.UUID, event WSEvent) {
+// Disconnect closes a user's connections to a board, e.g. once they leave it.
+func (h *Hub) Disconnect(boardID, userID uuid.UUID) {
+	for _, c := range h.connections(boardID) {
+		if c.userID == userID {
+			_ = c.conn.Close()
+			h.unregister(boardID, c)
+		}
+	}
+}
+
+// connections returns a snapshot, so slow clients never hold the hub's lock
+func (h *Hub) connections(boardID uuid.UUID) []*connection {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	conns := make([]*connection, 0, len(h.rooms[boardID]))
+	for c := range h.rooms[boardID] {
+		conns = append(conns, c)
+	}
+	return conns
+}
 
-	conns, ok := h.rooms[boardID]
-	if !ok {
-		log.Printf("WS broadcast: no connections for board %s", boardID)
+// Broadcast sends an event to all connections in a board room, excluding the sender
+func (h *Hub) Broadcast(boardID uuid.UUID, excludeUserID uuid.UUID, event WSEvent) {
+	conns := h.connections(boardID)
+	if len(conns) == 0 {
 		return
 	}
-	log.Printf("WS broadcast: %s to %d connection(s) on board %s", event.Type, len(conns), boardID)
 
 	msg, err := json.Marshal(event)
 	if err != nil {
@@ -93,12 +124,12 @@ func (h *Hub) Broadcast(boardID uuid.UUID, excludeUserID uuid.UUID, event WSEven
 		return
 	}
 
-	for c := range conns {
+	for _, c := range conns {
 		// Don't send to the user who triggered the event
 		if c.userID == excludeUserID {
 			continue
 		}
-		if err := c.conn.WriteMessage(websocket.TextMessage, msg); err != nil {
+		if err := c.send(msg); err != nil {
 			log.Printf("WS write error: %v", err)
 		}
 	}
@@ -129,9 +160,6 @@ func WebSocketUpgrade() fiber.Handler {
 		}
 
 		secret := os.Getenv("JWT_SECRET")
-		if secret == "" {
-			secret = "your-secret-key-change-in-production"
-		}
 
 		token, err := jwt.ParseWithClaims(tokenString, &middleware.Claims{}, func(t *jwt.Token) (interface{}, error) {
 			return []byte(secret), nil
@@ -152,6 +180,18 @@ func WebSocketUpgrade() fiber.Handler {
 		c.Locals("userId", claims.UserID)
 		return c.Next()
 	}
+}
+
+// RequireBoardMember rejects the upgrade unless the user belongs to the board
+func RequireBoardMember(c *fiber.Ctx) error {
+	boardID, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "Invalid board ID")
+	}
+	if !isBoardMember(boardID, middleware.GetUserID(c)) {
+		return fiber.NewError(fiber.StatusNotFound, "Board not found")
+	}
+	return c.Next()
 }
 
 // HandleWebSocket handles a WebSocket connection for a specific board

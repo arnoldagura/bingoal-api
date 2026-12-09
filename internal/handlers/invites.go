@@ -218,6 +218,7 @@ func RemoveMember(c *fiber.Ctx) error {
 		})
 	}
 
+	WS.Disconnect(boardID, targetUserID)
 	LogActivity(boardID, targetUserID, "member_left", nil, map[string]interface{}{
 		"removedBy": userID,
 	})
@@ -263,6 +264,7 @@ func LeaveBoard(c *fiber.Ctx) error {
 		})
 	}
 
+	WS.Disconnect(boardID, userID)
 	LogActivity(boardID, userID, "member_left", nil, nil)
 
 	// Broadcast member left via WebSocket

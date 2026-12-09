@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"strconv"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/arnold/bingoals-api/internal/models"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 func UpdateGoal(c *fiber.Ctx) error {
@@ -50,7 +52,7 @@ func UpdateGoal(c *fiber.Ctx) error {
 	var goal models.Goal
 	isNew := false
 	if err := database.DB.Where("board_id = ? AND position = ?", boardID, position).First(&goal).Error; err != nil {
-		
+
 		goal = models.Goal{
 			BoardID:  boardID,
 			Position: position,
@@ -93,7 +95,8 @@ func UpdateGoal(c *fiber.Ctx) error {
 	}
 
 	// Clear goal: when title is set to empty string, reset everything
-	if req.Title != nil && *req.Title == "" {
+	clearing := req.Title != nil && *req.Title == ""
+	if clearing {
 		goal.Description = nil
 		goal.Icon = nil
 		goal.ImageURL = nil
@@ -102,18 +105,7 @@ func UpdateGoal(c *fiber.Ctx) error {
 		goal.IsCompleted = false
 		goal.Progress = 0
 		goal.CompletedAt = nil
-		// Delete associated mini-goals, reflection, and per-member state
-		if !isNew {
-			// Delete MiniGoalMember rows for this goal's mini-goals
-			var miniGoalIDs []uuid.UUID
-			database.DB.Model(&models.MiniGoal{}).Where("goal_id = ?", goal.ID).Pluck("id", &miniGoalIDs)
-			if len(miniGoalIDs) > 0 {
-				database.DB.Where("mini_goal_id IN ?", miniGoalIDs).Delete(&models.MiniGoalMember{})
-			}
-			database.DB.Where("goal_id = ?", goal.ID).Delete(&models.MiniGoal{})
-			database.DB.Where("goal_id = ?", goal.ID).Delete(&models.Reflection{})
-			database.DB.Where("goal_id = ?", goal.ID).Delete(&models.GoalMember{})
-		}
+		goal.CompletedBy = nil
 	}
 
 	if isNew {
@@ -123,7 +115,15 @@ func UpdateGoal(c *fiber.Ctx) error {
 			})
 		}
 	} else {
-		if err := database.DB.Save(&goal).Error; err != nil {
+		err := database.DB.Transaction(func(tx *gorm.DB) error {
+			if clearing {
+				if err := deleteGoalContent(tx, goal.ID); err != nil {
+					return err
+				}
+			}
+			return tx.Save(&goal).Error
+		})
+		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to update goal",
 			})
@@ -187,57 +187,82 @@ func ToggleGoalCompletion(c *fiber.Ctx) error {
 		})
 	}
 
-	if board.BoardType == "shared" {
-		return toggleGoalForMember(c, board, goal, userID, position)
+	// Older app versions send no body and get a plain toggle
+	var req models.ToggleGoalRequest
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "Invalid request body")
+		}
 	}
-	return toggleGoalPersonal(c, board, goal, userID, position)
+
+	if board.BoardType == "shared" {
+		return toggleGoalForMember(c, board, goal, userID, position, req.Completed)
+	}
+	return toggleGoalPersonal(c, board, goal, userID, position, req.Completed)
 }
 
-// toggleGoalPersonal handles goal toggling for personal boards (unchanged behavior).
-func toggleGoalPersonal(c *fiber.Ctx, board models.Board, goal models.Goal, userID uuid.UUID, position int) error {
+// nextGoalStatus returns the requested state, or the next one when toggling.
+func nextGoalStatus(current string, progress int, goalID uuid.UUID, requested *bool) string {
+	if requested != nil {
+		switch {
+		case *requested:
+			return "completed"
+		case progress > 0:
+			return "in_progress"
+		default:
+			return "not_started"
+		}
+	}
+
+	if current == "completed" {
+		return "not_started"
+	}
+	var milestoneCount int64
+	database.DB.Model(&models.MiniGoal{}).Where("goal_id = ?", goalID).Count(&milestoneCount)
+	if milestoneCount > 0 && current != "in_progress" {
+		return "in_progress"
+	}
+	return "completed"
+}
+
+// votesRemaining returns how many approvals a goal still needs: never more than
+// the board has members, and none on a board with a single member.
+func votesRemaining(board models.Board, goalID uuid.UUID) int {
+	if !board.RequireVotes {
+		return 0
+	}
+	var memberCount, voteCount int64
+	database.DB.Model(&models.BoardMember{}).Where("board_id = ?", board.ID).Count(&memberCount)
+	if memberCount < 2 {
+		return 0
+	}
+	database.DB.Model(&models.Vote{}).Where("goal_id = ?", goalID).Count(&voteCount)
+	return max(0, min(board.VoteThreshold, int(memberCount))-int(voteCount))
+}
+
+// toggleGoalPersonal handles completion on personal boards.
+func toggleGoalPersonal(c *fiber.Ctx, board models.Board, goal models.Goal, userID uuid.UUID, position int, requested *bool) error {
 	boardID := board.ID
 
-	var miniGoals []models.MiniGoal
-	database.DB.Where("goal_id = ?", goal.ID).Find(&miniGoals)
-
 	wasCompleted := goal.Status == "completed"
-	hasMiniGoals := len(miniGoals) > 0
-
-	var nextStatus string
-	var completedAt *time.Time
-	var isCompleted bool
+	nextStatus := nextGoalStatus(goal.Status, goal.Progress, goal.ID, requested)
+	isCompleted := nextStatus == "completed"
 	now := time.Now()
-
-	if !hasMiniGoals {
-		if goal.Status == "completed" {
-			nextStatus = "not_started"
-			isCompleted = false
-			completedAt = nil
-		} else {
-			nextStatus = "completed"
-			isCompleted = true
-			completedAt = &now
-		}
-	} else {
-		switch goal.Status {
-		case "in_progress":
-			nextStatus = "completed"
-			isCompleted = true
-			completedAt = &now
-		case "completed":
-			nextStatus = "not_started"
-			isCompleted = false
-			completedAt = nil
-		default:
-			nextStatus = "in_progress"
-			isCompleted = false
-			completedAt = nil
+	var completedAt *time.Time
+	if isCompleted {
+		completedAt = &now
+		if wasCompleted {
+			completedAt = goal.CompletedAt
 		}
 	}
 
 	goal.Status = nextStatus
 	goal.IsCompleted = isCompleted
 	goal.CompletedAt = completedAt
+	firstCompletion := isCompleted && goal.RewardedAt == nil
+	if firstCompletion {
+		goal.RewardedAt = &now
+	}
 
 	if err := database.DB.Save(&goal).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -247,8 +272,11 @@ func toggleGoalPersonal(c *fiber.Ctx, board models.Board, goal models.Goal, user
 
 	gemsAwarded := 0
 	milestones := []string{}
-	if goal.Status == "completed" && !wasCompleted {
+	if isCompleted && (!wasCompleted || firstCompletion) {
 		gemsAwarded, milestones = calculateMilestonesAndGems(boardID, board.GridSize, position)
+		if !firstCompletion {
+			gemsAwarded = 0
+		}
 		awardGemsAndStreak(userID, gemsAwarded)
 		createBlankReflection(goal.ID)
 	}
@@ -261,61 +289,40 @@ func toggleGoalPersonal(c *fiber.Ctx, board models.Board, goal models.Goal, user
 }
 
 // toggleGoalForMember handles goal toggling for shared boards using GoalMember pivot table.
-func toggleGoalForMember(c *fiber.Ctx, board models.Board, goal models.Goal, userID uuid.UUID, position int) error {
+func toggleGoalForMember(c *fiber.Ctx, board models.Board, goal models.Goal, userID uuid.UUID, position int, requested *bool) error {
 	boardID := board.ID
 
 	// Find or create GoalMember for this user
-	var gm models.GoalMember
-	err := database.DB.Where("goal_id = ? AND user_id = ?", goal.ID, userID).First(&gm).Error
-	if err != nil {
-		gm = models.GoalMember{
-			GoalID: goal.ID,
-			UserID: userID,
-			Status: "not_started",
+	gm := findOrInitGoalMember(goal.ID, userID)
+
+	wasCompleted := gm.Status == "completed"
+	nextStatus := nextGoalStatus(gm.Status, gm.Progress, goal.ID, requested)
+	isCompleted := nextStatus == "completed"
+	now := time.Now()
+	var completedAt *time.Time
+	if isCompleted {
+		completedAt = &now
+		if wasCompleted {
+			completedAt = gm.CompletedAt
 		}
 	}
 
-	var miniGoals []models.MiniGoal
-	database.DB.Where("goal_id = ?", goal.ID).Find(&miniGoals)
-
-	wasCompleted := gm.Status == "completed"
-	hasMiniGoals := len(miniGoals) > 0
-
-	var nextStatus string
-	var completedAt *time.Time
-	var isCompleted bool
-	now := time.Now()
-
-	if !hasMiniGoals {
-		if gm.Status == "completed" {
-			nextStatus = "not_started"
-			isCompleted = false
-			completedAt = nil
-		} else {
-			nextStatus = "completed"
-			isCompleted = true
-			completedAt = &now
-		}
-	} else {
-		switch gm.Status {
-		case "in_progress":
-			nextStatus = "completed"
-			isCompleted = true
-			completedAt = &now
-		case "completed":
-			nextStatus = "not_started"
-			isCompleted = false
-			completedAt = nil
-		default:
-			nextStatus = "in_progress"
-			isCompleted = false
-			completedAt = nil
+	if isCompleted && !wasCompleted {
+		if remaining := votesRemaining(board, goal.ID); remaining > 0 {
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"error":       fmt.Sprintf("needs %d more vote(s) to complete", remaining),
+				"votesNeeded": remaining,
+			})
 		}
 	}
 
 	gm.Status = nextStatus
 	gm.IsCompleted = isCompleted
 	gm.CompletedAt = completedAt
+	firstCompletion := isCompleted && gm.RewardedAt == nil
+	if firstCompletion {
+		gm.RewardedAt = &now
+	}
 
 	if gm.ID == (uuid.UUID{}) {
 		if err := database.DB.Create(&gm).Error; err != nil {
@@ -324,7 +331,7 @@ func toggleGoalForMember(c *fiber.Ctx, board models.Board, goal models.Goal, use
 			})
 		}
 	} else {
-		if err := database.DB.Save(&gm).Error; err != nil {
+		if err := database.DB.Unscoped().Save(&gm).Error; err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to toggle goal",
 			})
@@ -341,9 +348,12 @@ func toggleGoalForMember(c *fiber.Ctx, board models.Board, goal models.Goal, use
 
 	gemsAwarded := 0
 	milestones := []string{}
-	if gm.Status == "completed" && !wasCompleted {
+	if isCompleted && (!wasCompleted || firstCompletion) {
 		// Calculate milestones from this user's GoalMember rows
 		gemsAwarded, milestones = calculateMemberMilestones(boardID, board.GridSize, position, userID)
+		if !firstCompletion {
+			gemsAwarded = 0
+		}
 		awardGemsAndStreak(userID, gemsAwarded)
 		createBlankReflection(goal.ID)
 
@@ -392,6 +402,22 @@ func toggleGoalForMember(c *fiber.Ctx, board models.Board, goal models.Goal, use
 		"gemsAwarded": gemsAwarded,
 		"milestones":  milestones,
 	})
+}
+
+// findOrInitGoalMember returns the user's row for a goal, or a new unsaved one.
+// Clearing a goal used to soft-delete these rows while the unique index still
+// counted them, so a deleted row is revived instead of inserting a duplicate.
+func findOrInitGoalMember(goalID, userID uuid.UUID) models.GoalMember {
+	var gm models.GoalMember
+	err := database.DB.Unscoped().Where("goal_id = ? AND user_id = ?", goalID, userID).First(&gm).Error
+	if err != nil {
+		return models.GoalMember{GoalID: goalID, UserID: userID, Status: "not_started"}
+	}
+	if gm.DeletedAt.Valid {
+		gm.DeletedAt = gorm.DeletedAt{}
+		gm.Status = "not_started"
+	}
+	return gm
 }
 
 // calculateMilestonesAndGems calculates milestones for personal boards using Goal.Status.
