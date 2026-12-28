@@ -32,6 +32,9 @@ func main() {
 	if err := database.Migrate(); err != nil {
 		log.Fatalf("Failed to run migrations: %v", err)
 	}
+	if err := database.MovePhotos(cfg.R2OldPublicURL, cfg.R2PublicURL); err != nil {
+		log.Fatalf("Failed to move photos to their new address: %v", err)
+	}
 
 	// Initialize push notifications (no-op if not configured)
 	services.InitPush(cfg.FCMServiceAccount)

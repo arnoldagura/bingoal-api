@@ -16,6 +16,7 @@ type Config struct {
 	R2SecretKey       string
 	R2Bucket          string
 	R2PublicURL       string
+	R2OldPublicURL    string
 }
 
 func Load() *Config {
@@ -30,6 +31,7 @@ func Load() *Config {
 		R2SecretKey:       getEnv("CF_R2_SECRET_KEY", ""),
 		R2Bucket:          getEnv("CF_R2_BUCKET", ""),
 		R2PublicURL:       getEnv("CF_R2_PUBLIC_URL", ""),
+		R2OldPublicURL:    getEnv("CF_R2_OLD_PUBLIC_URL", ""),
 	}
 }
 
