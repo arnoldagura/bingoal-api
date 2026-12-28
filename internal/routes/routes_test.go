@@ -204,6 +204,10 @@ func TestRemovedMemberStopsReceivingUpdates(t *testing.T) {
 	for {
 		_, msg, err := conn.ReadMessage()
 		if err != nil {
+			// Running out of time means the connection was left open.
+			if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
+				t.Fatal("removed member's connection was not closed")
+			}
 			return
 		}
 		if bytes.Contains(msg, []byte("After removal")) {
