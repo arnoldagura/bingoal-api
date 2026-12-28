@@ -238,6 +238,9 @@ func CreateBoard(c *fiber.Ctx) error {
 			"error": "Title is required and must be under 200 characters",
 		})
 	}
+	if err := checkWords(&req.Title); err != nil {
+		return err
+	}
 
 	year := req.Year
 	if year == 0 {
@@ -315,6 +318,9 @@ func UpdateBoard(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Invalid request body",
 		})
+	}
+	if err := checkWords(req.Title); err != nil {
+		return err
 	}
 
 	if req.Title != nil {

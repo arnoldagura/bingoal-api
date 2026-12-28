@@ -36,6 +36,9 @@ func main() {
 	// Initialize push notifications (no-op if not configured)
 	services.InitPush(cfg.FCMServiceAccount)
 
+	// Photos of deleted accounts that could not be deleted before
+	go services.DeleteUnwantedFiles()
+
 	// Create Fiber app
 	app := routes.NewApp()
 

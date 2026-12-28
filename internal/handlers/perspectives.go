@@ -30,6 +30,9 @@ func UpsertPerspective(c *fiber.Ctx) error {
 			"error": "Perspective text is required",
 		})
 	}
+	if err := checkWords(&req.Text); err != nil {
+		return err
+	}
 
 	// Check goal exists and user has board access
 	var goal models.Goal
@@ -85,7 +88,7 @@ func UpsertPerspective(c *fiber.Ctx) error {
 		if goal.Title != nil {
 			goalTitle = *goal.Title
 		}
-		CreateNotification(*goal.CompletedBy, "perspective_added",
+		notifyFrom(userID, *goal.CompletedBy, "perspective_added",
 			"New perspective!",
 			name+" shared a perspective on \""+goalTitle+"\"",
 			map[string]interface{}{"boardId": goal.BoardID.String(), "goalId": goalID.String()},
@@ -129,7 +132,7 @@ func GetPerspectives(c *fiber.Ctx) error {
 	}
 
 	var reflections []models.SharedReflection
-	database.DB.Where("goal_id = ?", goalID).
+	database.DB.Where("goal_id = ? AND user_id NOT IN (?)", goalID, blockedBy(userID)).
 		Preload("User").
 		Order("created_at ASC").
 		Find(&reflections)

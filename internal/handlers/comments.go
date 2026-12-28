@@ -30,6 +30,9 @@ func AddComment(c *fiber.Ctx) error {
 			"error": "Comment text is required",
 		})
 	}
+	if err := checkWords(&req.Text); err != nil {
+		return err
+	}
 
 	// Check goal exists and get board for access check
 	var goal models.Goal
@@ -74,7 +77,7 @@ func AddComment(c *fiber.Ctx) error {
 		if goal.Title != nil {
 			goalTitle = *goal.Title
 		}
-		CreateNotification(*goal.CompletedBy, "comment_received",
+		notifyFrom(userID, *goal.CompletedBy, "comment_received",
 			"New comment!",
 			name+" commented on \""+goalTitle+"\"",
 			map[string]interface{}{"boardId": goal.BoardID.String(), "goalId": goalID.String()},
@@ -119,7 +122,7 @@ func GetGoalComments(c *fiber.Ctx) error {
 	}
 
 	var comments []models.Comment
-	database.DB.Where("goal_id = ?", goalID).
+	database.DB.Where("goal_id = ? AND user_id NOT IN (?)", goalID, blockedBy(userID)).
 		Preload("User").
 		Order("created_at ASC").
 		Find(&comments)

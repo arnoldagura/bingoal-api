@@ -66,6 +66,9 @@ func UpdateGoal(c *fiber.Ctx) error {
 			"error": "Invalid request body",
 		})
 	}
+	if err := checkWords(req.Title, req.Description); err != nil {
+		return err
+	}
 
 	if req.Title != nil {
 		goal.Title = req.Title

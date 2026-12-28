@@ -102,6 +102,13 @@ func (h *Hub) Disconnect(boardID, userID uuid.UUID) {
 	}
 }
 
+// DisconnectAll closes every connection to a board that no longer exists.
+func (h *Hub) DisconnectAll(boardID uuid.UUID) {
+	for _, c := range h.connections(boardID) {
+		h.Disconnect(boardID, c.userID)
+	}
+}
+
 // connections returns a snapshot, so slow clients never hold the hub's lock
 func (h *Hub) connections(boardID uuid.UUID) []*connection {
 	h.mu.RLock()

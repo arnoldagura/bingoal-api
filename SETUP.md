@@ -55,6 +55,24 @@ Server will start at `http://localhost:8080`
 | PUT | `/api/boards/:boardId/goals/:position` | Update goal |
 | POST | `/api/boards/:boardId/goals/:position/toggle` | Toggle completion |
 
+### Account and safety (Protected)
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| DELETE | `/api/me` | Delete the account and everything of theirs for good |
+| POST | `/api/reports` | Report a comment, look back (`perspective`), photo or member |
+| GET, POST | `/api/blocks` | List blocked people, block someone |
+| DELETE | `/api/blocks/:userId` | Unblock |
+
+Reports are saved in the `reports` table with a copy of what was reported, and
+the `ADMIN_EMAIL` account gets a notification. To act on one, run this in the
+database console (use the ids from the report):
+
+```sql
+UPDATE comments SET deleted_at = now() WHERE id = '<content_id>';          -- comment
+UPDATE shared_reflections SET deleted_at = now() WHERE id = '<content_id>'; -- perspective
+UPDATE goal_memories SET deleted_at = now() WHERE id = '<content_id>';     -- photo
+```
+
 ## Test the API
 
 ### Register

@@ -1,18 +1,16 @@
 package handlers
 
 import (
-	"bytes"
-	"context"
-	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"path/filepath"
 	"strings"
 
-	"github.com/arnold/bingoals-api/internal/config"
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/arnold/bingoals-api/internal/database"
+	"github.com/arnold/bingoals-api/internal/middleware"
+	"github.com/arnold/bingoals-api/internal/models"
+	"github.com/arnold/bingoals-api/internal/services"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 )
@@ -70,35 +68,24 @@ func UploadImage(c *fiber.Ctx) error {
 		})
 	}
 
-	// Upload to Cloudflare R2
-	cfg := config.Load()
-	filename := fmt.Sprintf("%s%s", uuid.New().String(), ext)
-	contentType := detectedType
-
-	r2Endpoint := fmt.Sprintf("https://%s.r2.cloudflarestorage.com", cfg.R2AccountID)
-	s3Client := s3.NewFromConfig(aws.Config{
-		Region: "auto",
-		Credentials: credentials.NewStaticCredentialsProvider(
-			cfg.R2AccessKeyID,
-			cfg.R2SecretKey,
-			"",
-		),
-		BaseEndpoint: aws.String(r2Endpoint),
-	})
-
-	_, err = s3Client.PutObject(context.Background(), &s3.PutObjectInput{
-		Bucket:      aws.String(cfg.R2Bucket),
-		Key:         aws.String(filename),
-		Body:        bytes.NewReader(data),
-		ContentType: aws.String(contentType),
-	})
+	name := uuid.New().String() + ext
+	imageURL, err := services.Files.Put(c.Context(), name, detectedType, data)
 	if err != nil {
+		log.Printf("Uploading a photo failed: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to upload image",
 		})
 	}
-
-	imageURL := fmt.Sprintf("%s/%s", strings.TrimRight(cfg.R2PublicURL, "/"), filename)
+	// Without this the photo would outlive a deleted account
+	if err := database.DB.Create(&models.Upload{URL: imageURL, UserID: middleware.GetUserID(c)}).Error; err != nil {
+		log.Printf("Recording a photo failed: %v", err)
+		if err := services.Files.Delete(c.Context(), imageURL); err != nil {
+			log.Printf("Deleting an unrecorded photo failed: %v", err)
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to upload image",
+		})
+	}
 	return c.JSON(fiber.Map{
 		"url": imageURL,
 	})

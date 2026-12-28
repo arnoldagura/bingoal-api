@@ -78,6 +78,13 @@ func JoinBoard(c *fiber.Ctx) error {
 		})
 	}
 
+	// Don't tell a blocked person that they are blocked
+	if hasBlocked(board.UserID, userID) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"error": "Invalid invite code",
+		})
+	}
+
 	// Check if already a member
 	var existing models.BoardMember
 	if err := database.DB.Where("board_id = ? AND user_id = ?", invite.BoardID, userID).First(&existing).Error; err == nil {
@@ -211,26 +218,29 @@ func RemoveMember(c *fiber.Ctx) error {
 		})
 	}
 
-	result := database.DB.Where("board_id = ? AND user_id = ?", boardID, targetUserID).Delete(&models.BoardMember{})
-	if result.RowsAffected == 0 {
+	if !removeFromBoard(boardID, targetUserID, userID) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error": "Member not found",
 		})
 	}
 
-	WS.Disconnect(boardID, targetUserID)
-	LogActivity(boardID, targetUserID, "member_left", nil, map[string]interface{}{
-		"removedBy": userID,
-	})
+	return c.SendStatus(fiber.StatusNoContent)
+}
 
-	// Broadcast member removed via WebSocket
-	WS.Broadcast(boardID, userID, WSEvent{
+// removeFromBoard ends a membership and tells the others. False when there was none.
+func removeFromBoard(boardID, userID, removedBy uuid.UUID) bool {
+	result := database.DB.Where("board_id = ? AND user_id = ?", boardID, userID).Delete(&models.BoardMember{})
+	if result.RowsAffected == 0 {
+		return false
+	}
+	WS.Disconnect(boardID, userID)
+	LogActivity(boardID, userID, "member_left", nil, map[string]interface{}{"removedBy": removedBy})
+	WS.Broadcast(boardID, removedBy, WSEvent{
 		Type:    EventMemberLeft,
 		BoardID: boardID.String(),
-		UserID:  targetUserID.String(),
+		UserID:  userID.String(),
 	})
-
-	return c.SendStatus(fiber.StatusNoContent)
+	return true
 }
 
 // LeaveBoard allows a member to leave a board (not the owner)

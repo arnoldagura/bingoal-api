@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arnold/bingoals-api/internal/database"
+	"github.com/arnold/bingoals-api/internal/models"
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
@@ -68,12 +70,26 @@ func Protected() fiber.Handler {
 			})
 		}
 
+		// A deleted account's sign-in stops working at once
+		if !accountExists(claims.UserID) {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error": "This account no longer exists",
+			})
+		}
+
 		// Store user info in context
 		c.Locals("userId", claims.UserID)
 		c.Locals("email", claims.Email)
 
 		return c.Next()
 	}
+}
+
+// accountExists is false only when the database says so, not when it can't be reached.
+func accountExists(userID uuid.UUID) bool {
+	var n int64
+	err := database.DB.Model(&models.User{}).Where("id = ?", userID).Count(&n).Error
+	return err != nil || n > 0
 }
 
 // GetUserID extracts user ID from context
