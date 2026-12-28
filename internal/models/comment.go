@@ -16,7 +16,7 @@ type Comment struct {
 	UpdatedAt time.Time      `json:"updatedAt"`
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
-	User User `json:"user,omitempty" gorm:"foreignKey:UserID"`
+	User PublicUser `json:"user,omitempty" gorm:"foreignKey:UserID"`
 }
 
 func (c *Comment) BeforeCreate(tx *gorm.DB) error {

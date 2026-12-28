@@ -16,7 +16,7 @@ type Reaction struct {
 	UpdatedAt time.Time      `json:"updatedAt"`
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
-	User User `json:"user,omitempty" gorm:"foreignKey:UserID"`
+	User PublicUser `json:"user,omitempty" gorm:"foreignKey:UserID"`
 }
 
 func (r *Reaction) BeforeCreate(tx *gorm.DB) error {
