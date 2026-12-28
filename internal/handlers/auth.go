@@ -38,6 +38,9 @@ func Register(c *fiber.Ctx) error {
 			"error": "Password must be at least 8 characters",
 		})
 	}
+	if err := checkWords(&req.Name); err != nil {
+		return err
+	}
 
 	// Check if user exists
 	var existingUser models.User
@@ -140,6 +143,7 @@ func GetMe(c *fiber.Ctx) error {
 		"id":             user.ID,
 		"email":          user.Email,
 		"authProvider":   user.AuthProvider,
+		"appleLinked":    user.AppleSub != nil,
 		"name":           user.Name,
 		"displayName":    user.DisplayName,
 		"avatarUrl":      user.AvatarURL,
@@ -169,6 +173,9 @@ func UpdateProfile(c *fiber.Ctx) error {
 			"error": "Invalid request body",
 		})
 	}
+	if err := checkWords(req.DisplayName, req.Name, req.Bio); err != nil {
+		return err
+	}
 
 	if req.DisplayName != nil && len(*req.DisplayName) <= 100 {
 		user.DisplayName = *req.DisplayName
@@ -193,6 +200,7 @@ func UpdateProfile(c *fiber.Ctx) error {
 		"id":             user.ID,
 		"email":          user.Email,
 		"authProvider":   user.AuthProvider,
+		"appleLinked":    user.AppleSub != nil,
 		"name":           user.Name,
 		"displayName":    user.DisplayName,
 		"avatarUrl":      user.AvatarURL,

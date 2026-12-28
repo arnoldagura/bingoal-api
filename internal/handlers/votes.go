@@ -77,7 +77,7 @@ func ToggleVote(c *fiber.Ctx) error {
 		if goal.Title != nil {
 			goalTitle = *goal.Title
 		}
-		CreateNotification(*goal.CompletedBy, "vote_received",
+		notifyFrom(userID, *goal.CompletedBy, "vote_received",
 			"New approval!",
 			name+" approved \""+goalTitle+"\"",
 			map[string]interface{}{"boardId": goal.BoardID.String(), "goalId": goalID.String()},

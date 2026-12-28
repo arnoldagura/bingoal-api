@@ -34,6 +34,7 @@ func Setup(app *fiber.App) {
 
 	protected.Get("/me", handlers.GetMe)
 	protected.Put("/me", handlers.UpdateProfile)
+	protected.Delete("/me", handlers.DeleteAccount)
 	protected.Get("/users/:id", handlers.GetUserProfile)
 
 	boards := protected.Group("/boards")
@@ -88,6 +89,12 @@ func Setup(app *fiber.App) {
 	notifications.Get("/", handlers.GetNotifications)
 	notifications.Put("/:id/read", handlers.MarkNotificationRead)
 	notifications.Post("/read-all", handlers.MarkAllRead)
+
+	// Reporting and blocking on shared boards
+	protected.Post("/reports", handlers.CreateReport)
+	protected.Get("/blocks", handlers.GetBlocks)
+	protected.Post("/blocks", handlers.CreateBlock)
+	protected.Delete("/blocks/:userId", handlers.DeleteBlock)
 
 	// Device token for push notifications
 	protected.Post("/device-token", handlers.RegisterDeviceToken)

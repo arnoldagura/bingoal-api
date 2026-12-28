@@ -123,6 +123,9 @@ func CreateMiniGoal(c *fiber.Ctx) error {
 			"error": "Title is required",
 		})
 	}
+	if err := checkWords(&req.Title); err != nil {
+		return err
+	}
 	if req.Percentage != nil && (*req.Percentage < 1 || *req.Percentage > 100) {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Percentage must be between 1 and 100",
@@ -292,6 +295,9 @@ func UpdateMiniGoal(c *fiber.Ctx) error {
 		})
 	}
 
+	if err := checkWords(req.Title); err != nil {
+		return err
+	}
 	if req.Title != nil {
 		miniGoal.Title = *req.Title
 	}

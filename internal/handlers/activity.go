@@ -39,7 +39,7 @@ func GetBoardActivity(c *fiber.Ctx) error {
 	offset := (page - 1) * limit
 
 	var activities []models.Activity
-	database.DB.Where("board_id = ?", boardID).
+	database.DB.Where("board_id = ? AND user_id NOT IN (?)", boardID, blockedBy(userID)).
 		Preload("User").
 		Order("created_at DESC").
 		Offset(offset).
@@ -47,7 +47,7 @@ func GetBoardActivity(c *fiber.Ctx) error {
 		Find(&activities)
 
 	var total int64
-	database.DB.Model(&models.Activity{}).Where("board_id = ?", boardID).Count(&total)
+	database.DB.Model(&models.Activity{}).Where("board_id = ? AND user_id NOT IN (?)", boardID, blockedBy(userID)).Count(&total)
 
 	return c.JSON(fiber.Map{
 		"activities": activities,
@@ -127,7 +127,7 @@ func AddReaction(c *fiber.Ctx) error {
 		if goal.Title != nil {
 			goalTitle = *goal.Title
 		}
-		CreateNotification(*goal.CompletedBy, "reaction_received",
+		notifyFrom(userID, *goal.CompletedBy, "reaction_received",
 			"New reaction!",
 			name+" reacted "+req.Type+" to \""+goalTitle+"\"",
 			map[string]interface{}{"boardId": goal.BoardID.String(), "goalId": goalID.String()},

@@ -63,6 +63,9 @@ func Migrate() error {
 		&models.GoalMemory{},
 		&models.SharedReflection{},
 		&models.Vote{},
+		&models.Upload{},
+		&models.Report{},
+		&models.Block{},
 	); err != nil {
 		return err
 	}

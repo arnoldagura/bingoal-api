@@ -20,4 +20,14 @@ services:
       # Set in the Render dashboard: com.bingoals.bingoalsMobile
       - key: APPLE_BUNDLE_IDS
         sync: false
+      # Cancels Sign in with Apple when an account is deleted (see .env.example)
+      - key: APPLE_TEAM_ID
+        sync: false
+      - key: APPLE_KEY_ID
+        sync: false
+      - key: APPLE_PRIVATE_KEY
+        sync: false
+      # The account that is told about reports
+      - key: ADMIN_EMAIL
+        sync: false
     healthCheckPath: /health

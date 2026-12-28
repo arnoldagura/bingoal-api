@@ -133,12 +133,19 @@ func CreateNotification(userID uuid.UUID, notifType, title, body string, metadat
 	}
 }
 
+// notifyFrom tells someone what another person did, unless they blocked them.
+func notifyFrom(actorID, userID uuid.UUID, notifType, title, body string, metadata map[string]interface{}) {
+	if !hasBlocked(userID, actorID) {
+		CreateNotification(userID, notifType, title, body, metadata)
+	}
+}
+
 // notifyBoardMembers sends a notification to all members of a board except the actor
 func notifyBoardMembers(boardID, excludeUserID uuid.UUID, notifType, title, body string, metadata map[string]interface{}) {
 	var members []models.BoardMember
 	database.DB.Where("board_id = ? AND user_id != ?", boardID, excludeUserID).Find(&members)
 
 	for _, m := range members {
-		CreateNotification(m.UserID, notifType, title, body, metadata)
+		notifyFrom(excludeUserID, m.UserID, notifType, title, body, metadata)
 	}
 }

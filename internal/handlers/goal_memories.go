@@ -24,6 +24,9 @@ func CreateGoalMemory(c *fiber.Ctx) error {
 			"error": "imageUrl is required",
 		})
 	}
+	if err := checkWords(&req.Label); err != nil {
+		return err
+	}
 
 	// Check if this will be the first memory for this goal
 	var count int64
@@ -83,6 +86,9 @@ func UpdateGoalMemory(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Invalid request body",
 		})
+	}
+	if err := checkWords(req.Label); err != nil {
+		return err
 	}
 
 	if req.Label != nil {
