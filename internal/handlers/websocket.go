@@ -94,7 +94,9 @@ func (h *Hub) unregister(boardID uuid.UUID, conn *connection) {
 func (h *Hub) Disconnect(boardID, userID uuid.UUID) {
 	for _, c := range h.connections(boardID) {
 		if c.userID == userID {
-			_ = c.conn.Close()
+			// Close does nothing on fasthttp's connections. Ending the read makes
+			// HandleWebSocket return, which closes the connection.
+			_ = c.conn.SetReadDeadline(time.Now())
 			h.unregister(boardID, c)
 		}
 	}
