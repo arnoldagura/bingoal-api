@@ -18,7 +18,7 @@ type BoardMember struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
 	// Relations (for preloading)
-	User User `json:"user,omitempty" gorm:"foreignKey:UserID"`
+	User PublicUser `json:"user,omitempty" gorm:"foreignKey:UserID"`
 }
 
 func (bm *BoardMember) BeforeCreate(tx *gorm.DB) error {

@@ -27,6 +27,20 @@ type User struct {
 	Boards         []Board        `json:"boards,omitempty" gorm:"foreignKey:UserID"`
 }
 
+// PublicUser is the part of a user that others on a shared board may see. Use
+// it, never User, for anything sent to someone else: User holds the email.
+type PublicUser struct {
+	ID          uuid.UUID      `json:"id" gorm:"type:uuid;primaryKey"`
+	Name        string         `json:"name"`
+	DisplayName string         `json:"displayName"`
+	AvatarURL   string         `json:"avatarUrl"`
+	Bio         string         `json:"bio"`
+	DeletedAt   gorm.DeletedAt `json:"-" gorm:"index"`
+}
+
+// TableName reads from the same table as User.
+func (PublicUser) TableName() string { return "users" }
+
 func (u *User) Level() string {
 	switch {
 	case u.TotalGems >= 2000:
