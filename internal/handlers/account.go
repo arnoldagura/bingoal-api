@@ -94,6 +94,7 @@ func deleteAccount(tx *gorm.DB, user models.User) error {
 		{&models.Report{}, "reporter_id = ? OR target_user_id = ?", []any{user.ID, user.ID}},
 		{&models.Block{}, "blocker_id = ? OR blocked_id = ?", []any{user.ID, user.ID}},
 		{&models.Notification{}, "user_id = ?", []any{user.ID}},
+		{&models.PasswordReset{}, "user_id = ?", []any{user.ID}},
 		{&models.Board{}, "user_id = ?", []any{user.ID}},
 	} {
 		if err := tx.Where(d.where, d.args...).Delete(d.model).Error; err != nil {

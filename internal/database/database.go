@@ -66,6 +66,7 @@ func Migrate() error {
 		&models.Upload{},
 		&models.Report{},
 		&models.Block{},
+		&models.PasswordReset{},
 	); err != nil {
 		return err
 	}

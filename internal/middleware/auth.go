@@ -15,15 +15,19 @@ import (
 type Claims struct {
 	UserID uuid.UUID `json:"userId"`
 	Email  string    `json:"email"`
+	// Session is the account's SessionVersion at sign-in. Tokens from before it
+	// existed count as 0, where every account starts.
+	Session int `json:"session"`
 	jwt.RegisteredClaims
 }
 
-func GenerateToken(userID uuid.UUID, email string) (string, error) {
+func GenerateToken(user models.User) (string, error) {
 	secret := os.Getenv("JWT_SECRET")
 
 	claims := Claims{
-		UserID: userID,
-		Email:  email,
+		UserID:  user.ID,
+		Email:   user.Email,
+		Session: user.SessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(7 * 24 * time.Hour)), // 7 days
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -70,10 +74,9 @@ func Protected() fiber.Handler {
 			})
 		}
 
-		// A deleted account's sign-in stops working at once
-		if !accountExists(claims.UserID) {
+		if !SessionActive(claims) {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "This account no longer exists",
+				"error": "Your session has ended, please sign in again",
 			})
 		}
 
@@ -85,10 +88,12 @@ func Protected() fiber.Handler {
 	}
 }
 
-// accountExists is false only when the database says so, not when it can't be reached.
-func accountExists(userID uuid.UUID) bool {
+// SessionActive is false once the account is deleted or its password was reset.
+// It is false only when the database says so, not when it can't be reached.
+func SessionActive(claims *Claims) bool {
 	var n int64
-	err := database.DB.Model(&models.User{}).Where("id = ?", userID).Count(&n).Error
+	err := database.DB.Model(&models.User{}).
+		Where("id = ? AND session_version = ?", claims.UserID, claims.Session).Count(&n).Error
 	return err != nil || n > 0
 }
 

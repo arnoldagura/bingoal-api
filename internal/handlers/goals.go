@@ -576,7 +576,8 @@ func awardGemsAndStreak(userID uuid.UUID, gemsAwarded int) {
 	}
 	user.LastActiveDate = &today
 
-	database.DB.Save(&user)
+	// Only these fields: writing the whole account could undo a password reset
+	database.DB.Model(&user).Select("TotalGems", "DailyStreak", "LastActiveDate").Updates(&user)
 }
 
 // overlayMemberStatus replaces goal/mini-goal status fields with per-member

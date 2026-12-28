@@ -80,8 +80,8 @@ func tellAdmin(report models.Report) {
 	if email == "" {
 		return
 	}
-	var admin models.User
-	if err := database.DB.Where("email = ?", email).First(&admin).Error; err != nil {
+	admin, err := findUserByEmail(email)
+	if err != nil {
 		log.Printf("Report %s: no account for ADMIN_EMAIL: %v", report.ID, err)
 		return
 	}
