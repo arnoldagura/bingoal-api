@@ -17,7 +17,33 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// cleanEmail is how emails are saved: without spaces and in small letters.
+func cleanEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
+
+// findUserByEmail ignores capitals, because older accounts were saved as typed.
+// If two accounts differ only in capitals, the exact spelling wins.
+func findUserByEmail(email string) (models.User, error) {
+	var user models.User
+	typed := strings.TrimSpace(email)
+	err := database.DB.Where("email = ? OR LOWER(email) = ?", typed, cleanEmail(email)).
+		Order(clause.Expr{SQL: "CASE WHEN email = ? THEN 0 ELSE 1 END, created_at", Vars: []any{typed}}).
+		Take(&user).Error
+	return user, err
+}
+
+// passwordProblem says why a new password can't be used, or is empty.
+func passwordProblem(password string) string {
+	switch {
+	case len(password) < 8:
+		return "Password must be at least 8 characters"
+	case len(password) > 72: // bcrypt can't take more
+		return "Password is too long"
+	}
+	return ""
+}
 
 func Register(c *fiber.Ctx) error {
 	var req models.RegisterRequest
@@ -33,9 +59,9 @@ func Register(c *fiber.Ctx) error {
 		})
 	}
 
-	if len(req.Password) < 8 {
+	if problem := passwordProblem(req.Password); problem != "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "Password must be at least 8 characters",
+			"error": problem,
 		})
 	}
 	if err := checkWords(&req.Name); err != nil {
@@ -43,8 +69,7 @@ func Register(c *fiber.Ctx) error {
 	}
 
 	// Check if user exists
-	var existingUser models.User
-	if err := database.DB.Where("email = ?", req.Email).First(&existingUser).Error; err == nil {
+	if _, err := findUserByEmail(req.Email); err == nil {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{
 			"error": "Email already registered",
 		})
@@ -60,7 +85,7 @@ func Register(c *fiber.Ctx) error {
 
 	// Create user
 	user := models.User{
-		Email:    req.Email,
+		Email:    cleanEmail(req.Email),
 		Password: string(hashedPassword),
 		Name:     req.Name,
 	}
@@ -72,7 +97,7 @@ func Register(c *fiber.Ctx) error {
 	}
 
 	// Generate token
-	token, err := middleware.GenerateToken(user.ID, user.Email)
+	token, err := middleware.GenerateToken(user)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to generate token",
@@ -101,8 +126,8 @@ func Login(c *fiber.Ctx) error {
 	}
 
 	// Find user
-	var user models.User
-	if err := database.DB.Where("email = ?", req.Email).First(&user).Error; err != nil {
+	user, err := findUserByEmail(req.Email)
+	if err != nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 			"error": "Invalid credentials",
 		})
@@ -116,7 +141,7 @@ func Login(c *fiber.Ctx) error {
 	}
 
 	// Generate token
-	token, err := middleware.GenerateToken(user.ID, user.Email)
+	token, err := middleware.GenerateToken(user)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to generate token",
@@ -190,7 +215,8 @@ func UpdateProfile(c *fiber.Ctx) error {
 		user.Name = *req.Name
 	}
 
-	if err := database.DB.Save(&user).Error; err != nil {
+	// Only these fields: writing the whole account could undo a password reset
+	if err := database.DB.Model(&user).Select("DisplayName", "AvatarURL", "Bio", "Name").Updates(&user).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update profile",
 		})
@@ -315,12 +341,11 @@ func GoogleLogin(c *fiber.Ctx) error {
 	}
 
 	// Find or create user by email
-	var user models.User
-	err = database.DB.Where("email = ?", tokenInfo.Email).First(&user).Error
+	user, err := findUserByEmail(tokenInfo.Email)
 	if err != nil {
 		// User doesn't exist — create new account
 		user = models.User{
-			Email:        tokenInfo.Email,
+			Email:        cleanEmail(tokenInfo.Email),
 			Name:         tokenInfo.Name,
 			AuthProvider: "google",
 		}
@@ -332,7 +357,7 @@ func GoogleLogin(c *fiber.Ctx) error {
 	}
 
 	// Generate JWT
-	token, err := middleware.GenerateToken(user.ID, user.Email)
+	token, err := middleware.GenerateToken(user)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to generate token",
@@ -392,7 +417,7 @@ func AppleLogin(c *fiber.Ctx) error {
 		})
 	}
 
-	token, err := middleware.GenerateToken(user.ID, user.Email)
+	token, err := middleware.GenerateToken(user)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to generate token",
@@ -424,7 +449,7 @@ func findOrCreateAppleUser(claims *appleClaims, name string) (models.User, error
 		return models.User{}, errAppleNoEmail
 	}
 
-	err = database.DB.Where("email = ?", email).First(&user).Error
+	user, err = findUserByEmail(email)
 	if err == nil {
 		return linkAppleID(user, claims.Subject)
 	}
@@ -434,7 +459,7 @@ func findOrCreateAppleUser(claims *appleClaims, name string) (models.User, error
 
 	sub := claims.Subject
 	user = models.User{
-		Email:        email,
+		Email:        cleanEmail(email),
 		Name:         appleUserName(name, email),
 		AuthProvider: "apple",
 		AppleSub:     &sub,

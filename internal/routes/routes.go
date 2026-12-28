@@ -29,6 +29,8 @@ func Setup(app *fiber.App) {
 	auth.Post("/login", handlers.Login)
 	auth.Post("/google", handlers.GoogleLogin)
 	auth.Post("/apple", handlers.AppleLogin)
+	auth.Post("/forgot-password", handlers.ForgotPassword)
+	auth.Post("/reset-password", handlers.ResetPassword)
 
 	protected := api.Group("/", middleware.Protected())
 

@@ -30,4 +30,9 @@ services:
       # The account that is told about reports
       - key: ADMIN_EMAIL
         sync: false
+      # Password reset emails (see .env.example)
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
     healthCheckPath: /health

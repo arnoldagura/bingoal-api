@@ -102,6 +102,19 @@ func (h *Hub) Disconnect(boardID, userID uuid.UUID) {
 	}
 }
 
+// DisconnectUser closes a user's connections to every board.
+func (h *Hub) DisconnectUser(userID uuid.UUID) {
+	h.mu.RLock()
+	boards := make([]uuid.UUID, 0, len(h.rooms))
+	for boardID := range h.rooms {
+		boards = append(boards, boardID)
+	}
+	h.mu.RUnlock()
+	for _, boardID := range boards {
+		h.Disconnect(boardID, userID)
+	}
+}
+
 // DisconnectAll closes every connection to a board that no longer exists.
 func (h *Hub) DisconnectAll(boardID uuid.UUID) {
 	for _, c := range h.connections(boardID) {
@@ -186,7 +199,14 @@ func WebSocketUpgrade() fiber.Handler {
 			})
 		}
 
+		if !middleware.SessionActive(claims) {
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error": "Your session has ended, please sign in again",
+			})
+		}
+
 		c.Locals("userId", claims.UserID)
+		c.Locals("claims", claims)
 		return c.Next()
 	}
 }
@@ -220,6 +240,11 @@ func HandleWebSocket(c *websocket.Conn) {
 	conn := &connection{conn: c, userID: userID}
 	WS.register(boardID, conn)
 	defer WS.unregister(boardID, conn)
+
+	// A password reset may have closed the others just before this one was added
+	if claims, ok := c.Locals("claims").(*middleware.Claims); !ok || !middleware.SessionActive(claims) {
+		return
+	}
 
 	// Keep connection alive — read messages (client sends pings/keepalives)
 	for {

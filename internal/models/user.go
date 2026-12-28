@@ -20,6 +20,7 @@ type User struct {
 	DailyStreak    int            `json:"dailyStreak" gorm:"default:0"`
 	TotalGems      int            `json:"totalGems" gorm:"default:0"`
 	LastActiveDate *time.Time     `json:"lastActiveDate"`
+	SessionVersion int            `json:"-" gorm:"not null;default:0"` // raised to sign out every session
 	FCMToken       string         `json:"-" gorm:"column:fcm_token"`
 	CreatedAt      time.Time      `json:"createdAt"`
 	UpdatedAt      time.Time      `json:"updatedAt"`

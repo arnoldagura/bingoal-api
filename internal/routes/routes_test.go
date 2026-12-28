@@ -71,7 +71,7 @@ func (a *testAPI) user(name string) testUser {
 	if err := database.DB.Create(&u).Error; err != nil {
 		a.t.Fatalf("create user: %v", err)
 	}
-	token, err := middleware.GenerateToken(u.ID, u.Email)
+	token, err := middleware.GenerateToken(u)
 	if err != nil {
 		a.t.Fatalf("token: %v", err)
 	}
