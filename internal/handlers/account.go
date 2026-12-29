@@ -66,7 +66,7 @@ func deleteAccount(tx *gorm.DB, user models.User) error {
 	steps := tx.Model(&models.MiniGoal{}).Select("id").Where("goal_id IN (?)", goals)
 	uploads := tx.Model(&models.Upload{}).Select("url").Where("user_id = ?", user.ID)
 
-	photos, err := photosOnBoards(tx, boards, goals)
+	photos, err := photosOnGoals(tx, goals)
 	if err != nil {
 		return err
 	}
@@ -110,11 +110,11 @@ func deleteAccount(tx *gorm.DB, user models.User) error {
 	return markUnwanted(tx, user.ID, photos)
 }
 
-// photosOnBoards lists every photo shown on the boards.
-func photosOnBoards(tx *gorm.DB, boards, goals *gorm.DB) ([]string, error) {
+// photosOnGoals lists every photo shown on the goals, given as a list or query of ids.
+func photosOnGoals(tx *gorm.DB, goals any) ([]string, error) {
 	var all []string
 	for _, source := range []*gorm.DB{
-		tx.Model(&models.Goal{}).Where("board_id IN (?)", boards),
+		tx.Model(&models.Goal{}).Where("id IN (?)", goals),
 		tx.Model(&models.GoalMemory{}).Where("goal_id IN (?)", goals),
 		tx.Model(&models.MiniGoal{}).Where("goal_id IN (?)", goals),
 	} {
@@ -153,7 +153,7 @@ func markUnwanted(tx *gorm.DB, userID uuid.UUID, photos []string) error {
 		return err
 	}
 	for _, url := range photos {
-		if !services.Files.Owns(url) {
+		if !services.Files.Owns(url) || services.IsSmallCopy(url) {
 			continue
 		}
 		used, err := photoInUse(tx, url)
@@ -172,9 +172,7 @@ func markUnwanted(tx *gorm.DB, userID uuid.UUID, photos []string) error {
 }
 
 func photoInUse(tx *gorm.DB, url string) (bool, error) {
-	for model, column := range map[any]string{
-		&models.GoalMemory{}: "image_url", &models.Goal{}: "image_url", &models.MiniGoal{}: "image_url", &models.User{}: "avatar_url",
-	} {
+	for model, column := range photoColumns {
 		var n int64
 		if err := tx.Model(model).Where(column+" = ?", url).Count(&n).Error; err != nil || n > 0 {
 			return n > 0, err

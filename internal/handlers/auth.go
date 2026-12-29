@@ -205,6 +205,7 @@ func UpdateProfile(c *fiber.Ctx) error {
 	if req.DisplayName != nil && len(*req.DisplayName) <= 100 {
 		user.DisplayName = *req.DisplayName
 	}
+	oldPhoto := user.AvatarURL
 	if req.AvatarURL != nil && len(*req.AvatarURL) <= 500 {
 		user.AvatarURL = *req.AvatarURL
 	}
@@ -220,6 +221,9 @@ func UpdateProfile(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update profile",
 		})
+	}
+	if user.AvatarURL != oldPhoto {
+		deletePhotos(oldPhoto)
 	}
 
 	return c.JSON(fiber.Map{

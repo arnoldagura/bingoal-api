@@ -301,6 +301,7 @@ func UpdateMiniGoal(c *fiber.Ctx) error {
 	if req.Title != nil {
 		miniGoal.Title = *req.Title
 	}
+	oldPhoto := miniGoal.ImageURL
 	if req.ImageURL != nil {
 		miniGoal.ImageURL = req.ImageURL
 	}
@@ -317,6 +318,9 @@ func UpdateMiniGoal(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update mini-goal",
 		})
+	}
+	if req.ImageURL != nil && oldPhoto != nil {
+		deletePhotos(*oldPhoto)
 	}
 
 	recalculateGoalProgress(goal.ID)
@@ -348,6 +352,9 @@ func DeleteMiniGoal(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to delete mini-goal",
 		})
+	}
+	if miniGoal.ImageURL != nil {
+		deletePhotos(*miniGoal.ImageURL)
 	}
 
 	recalculateGoalProgress(goal.ID)
