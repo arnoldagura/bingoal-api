@@ -298,6 +298,9 @@ func UpdateMiniGoal(c *fiber.Ctx) error {
 	if err := checkWords(req.Title); err != nil {
 		return err
 	}
+	if err := checkPhoto(req.ImageURL, miniGoal.ImageURL); err != nil {
+		return err
+	}
 	if req.Title != nil {
 		miniGoal.Title = *req.Title
 	}

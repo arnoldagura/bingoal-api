@@ -69,6 +69,9 @@ func UpdateGoal(c *fiber.Ctx) error {
 	if err := checkWords(req.Title, req.Description); err != nil {
 		return err
 	}
+	if err := checkPhoto(req.ImageURL, goal.ImageURL); err != nil {
+		return err
+	}
 
 	if req.Title != nil {
 		goal.Title = req.Title

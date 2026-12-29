@@ -36,6 +36,7 @@ func TestReportingTellsTheAdmin(t *testing.T) {
 
 func TestReportingPhotosPeopleAndLooksBack(t *testing.T) {
 	api := newTestAPI(t)
+	useFakeFiles(t)
 	owner, rude := api.user("owner"), api.user("rude")
 	board := api.board(owner, "shared")
 	api.addMember(board, rude)
@@ -134,6 +135,7 @@ func TestOnlyPeopleYouShareABoardWithCanBeBlocked(t *testing.T) {
 
 func TestHatefulWordsAreRefused(t *testing.T) {
 	api := newTestAPI(t)
+	useFakeFiles(t)
 	owner := api.user("owner")
 	board := api.board(owner, "shared")
 	goal := api.goal(owner, board, 0, "Read")

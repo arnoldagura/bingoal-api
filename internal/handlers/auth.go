@@ -201,6 +201,9 @@ func UpdateProfile(c *fiber.Ctx) error {
 	if err := checkWords(req.DisplayName, req.Name, req.Bio); err != nil {
 		return err
 	}
+	if err := checkPhoto(req.AvatarURL, &user.AvatarURL); err != nil {
+		return err
+	}
 
 	if req.DisplayName != nil && len(*req.DisplayName) <= 100 {
 		user.DisplayName = *req.DisplayName
