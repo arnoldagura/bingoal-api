@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,11 +21,21 @@ const photoHost = "https://photos.test/"
 // fakeFiles stands in for Cloudflare.
 type fakeFiles struct {
 	mu      sync.Mutex
+	stored  map[string]string // the kind of file at each address
 	deleted map[string]bool
 	down    bool
+	refuse  string // names with this in them can't be saved
 }
 
-func (f *fakeFiles) Put(context.Context, string, string, []byte) (string, error) { return "", nil }
+func (f *fakeFiles) Put(_ context.Context, name, contentType string, _ []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refuse != "" && strings.Contains(name, f.refuse) {
+		return photoHost + name, errors.New("storage is full")
+	}
+	f.stored[photoHost+name] = contentType
+	return photoHost + name, nil
+}
 
 func (f *fakeFiles) Delete(_ context.Context, url string) error {
 	f.mu.Lock()
@@ -33,7 +44,15 @@ func (f *fakeFiles) Delete(_ context.Context, url string) error {
 		return errors.New("storage is down")
 	}
 	f.deleted[url] = true
+	delete(f.stored, url)
 	return nil
+}
+
+// kept is the kind of file stored at an address, or "" if there is none.
+func (f *fakeFiles) kept(url string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stored[url]
 }
 
 func (f *fakeFiles) Owns(url string) bool {
@@ -48,7 +67,7 @@ func (f *fakeFiles) has(url string) bool {
 
 func useFakeFiles(t *testing.T) *fakeFiles {
 	t.Helper()
-	fake := &fakeFiles{deleted: map[string]bool{}}
+	fake := &fakeFiles{stored: map[string]string{}, deleted: map[string]bool{}}
 	previous := services.Files
 	services.Files = fake
 	t.Cleanup(func() { services.Files = previous })

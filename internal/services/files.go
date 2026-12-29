@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"path"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/google/uuid"
 )
 
 // FileStore keeps the photos people send.
@@ -66,9 +68,51 @@ func (f r2Files) Owns(url string) bool {
 	return cfg.R2PublicURL != "" && strings.HasPrefix(url, r2Address(cfg))
 }
 
-// DeleteUnwantedFiles deletes photos of deleted accounts. One that can't be
-// deleted now stays on the list for the next run (at start-up, or when
-// someone else deletes their account).
+// SavePhoto stores a photo, and its small copy if there is one, and returns the
+// photo's address. After an error, DeletePhoto removes what was already stored.
+func SavePhoto(ctx context.Context, photo, small []byte, contentType, ext string) (string, error) {
+	name := uuid.NewString() + ext
+	if small == nil {
+		return Files.Put(ctx, name, contentType, photo)
+	}
+	name = strings.TrimSuffix(name, ext) + "-large" + ext
+	url, err := Files.Put(ctx, name, contentType, photo)
+	if err == nil {
+		_, err = Files.Put(ctx, smallCopy(name), contentType, small)
+	}
+	return url, err
+}
+
+// DeletePhoto removes a photo and its small copy from storage.
+func DeletePhoto(ctx context.Context, url string) error {
+	if small := smallCopy(url); small != "" {
+		if err := Files.Delete(ctx, small); err != nil {
+			return err
+		}
+	}
+	return Files.Delete(ctx, url)
+}
+
+// smallCopy is the address of a photo's small copy, or "" when it has none:
+// …-large.avif becomes …-small.avif. The iPhone app does the same.
+func smallCopy(url string) string {
+	ext := path.Ext(url)
+	name, found := strings.CutSuffix(url, "-large"+ext)
+	if !found {
+		return ""
+	}
+	return name + "-small" + ext
+}
+
+// IsSmallCopy tells whether the address is that of a small copy. Those are
+// never listed anywhere, and only deleted together with their photo.
+func IsSmallCopy(url string) bool {
+	return strings.HasSuffix(url, "-small"+path.Ext(url))
+}
+
+// DeleteUnwantedFiles deletes photos that were removed, or whose account was.
+// One that can't be deleted now stays on the list for the next run (at
+// start-up, or when someone else removes a photo or their account).
 func DeleteUnwantedFiles() {
 	var unwanted []models.Upload
 	if err := database.DB.Where("unwanted = ?", true).Find(&unwanted).Error; err != nil {
@@ -77,7 +121,7 @@ func DeleteUnwantedFiles() {
 	}
 	for _, upload := range unwanted {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err := Files.Delete(ctx, upload.URL)
+		err := DeletePhoto(ctx, upload.URL)
 		cancel()
 		if err != nil {
 			log.Printf("Deleting a photo failed, will try again later: %v", err)

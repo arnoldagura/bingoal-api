@@ -371,13 +371,29 @@ func DeleteBoard(c *fiber.Ctx) error {
 
 	wasDefault := board.IsDefault
 
-	database.DB.Where("board_id = ?", boardID).Delete(&models.Goal{})
-
-	if err := database.DB.Delete(&board).Error; err != nil {
+	goals := database.DB.Model(&models.Goal{}).Select("id").Where("board_id = ?", boardID)
+	photos, err := photosOnGoals(database.DB, goals)
+	if err != nil {
+		return err
+	}
+	err = database.DB.Transaction(func(tx *gorm.DB) error {
+		// What has photos goes too, or they would still count as used
+		for _, content := range []any{&models.GoalMemory{}, &models.MiniGoal{}} {
+			if err := tx.Where("goal_id IN (?)", goals).Delete(content).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("board_id = ?", boardID).Delete(&models.Goal{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&board).Error
+	})
+	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to delete board",
 		})
 	}
+	deletePhotos(photos...)
 
 	if wasDefault {
 		var newDefault models.Board

@@ -147,6 +147,7 @@ func DeleteGoalMemory(c *fiber.Ctx) error {
 			database.DB.Model(&next).Update("is_board_image", true)
 		}
 	}
+	deletePhotos(memory.ImageURL)
 
 	return c.SendStatus(fiber.StatusNoContent)
 }

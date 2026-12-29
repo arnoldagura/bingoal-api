@@ -111,6 +111,13 @@ func UpdateGoal(c *fiber.Ctx) error {
 		goal.CompletedBy = nil
 	}
 
+	var photos []string
+	if !isNew && (clearing || req.ImageURL != nil) {
+		if photos, err = photosOnGoals(database.DB, []uuid.UUID{goal.ID}); err != nil {
+			return err
+		}
+	}
+
 	if isNew {
 		if err := database.DB.Create(&goal).Error; err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -131,6 +138,7 @@ func UpdateGoal(c *fiber.Ctx) error {
 				"error": "Failed to update goal",
 			})
 		}
+		deletePhotos(photos...)
 	}
 
 	// Broadcast goal update to other connected clients
