@@ -4,6 +4,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/arnold/bingoals-api/internal/database"
 	"github.com/arnold/bingoals-api/internal/middleware"
@@ -84,6 +85,21 @@ func readPhoto(c *fiber.Ctx, field string) (data []byte, kind string, err error)
 		return nil, "", fiber.NewError(fiber.StatusBadRequest, "Only JPEG, PNG, WebP and AVIF images are allowed")
 	}
 	return data, kind, nil
+}
+
+// checkPhoto refuses a photo address outside our own storage: the phones of
+// everyone on a shared board load it, and would show another server their
+// internet address. Empty (no photo) and the address already saved are fine.
+func checkPhoto(url, saved *string) error {
+	if url == nil || *url == "" || (saved != nil && *url == *saved) {
+		return nil
+	}
+	// We never give out ?, # or %. They would load the same photo under another
+	// address, and a report couldn't tell who sent it.
+	if !services.Files.Owns(*url) || services.IsSmallCopy(*url) || strings.ContainsAny(*url, "?#%") {
+		return fiber.NewError(fiber.StatusBadRequest, "This photo isn't from Bingoals. Please upload it first.")
+	}
+	return nil
 }
 
 // deletePhotos takes photos that were just removed from a goal, milestone or

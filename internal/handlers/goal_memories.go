@@ -27,6 +27,9 @@ func CreateGoalMemory(c *fiber.Ctx) error {
 	if err := checkWords(&req.Label); err != nil {
 		return err
 	}
+	if err := checkPhoto(&req.ImageURL, nil); err != nil {
+		return err
+	}
 
 	// Check if this will be the first memory for this goal
 	var count int64

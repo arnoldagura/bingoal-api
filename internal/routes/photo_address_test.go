@@ -1,10 +1,12 @@
 package routes_test
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/arnold/bingoals-api/internal/database"
 	"github.com/arnold/bingoals-api/internal/models"
+	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 )
 
@@ -71,5 +73,89 @@ func TestMovePhotosToANewAddress(t *testing.T) {
 	}
 	if n := count(&models.Upload{}, "url", oldPhoto); n != 0 {
 		t.Errorf("%d uploads still have the old address", n)
+	}
+}
+
+// Everyone on a shared board loads these addresses, so they have to be ours.
+// Both tests use the rule of the real storage, which needs no network.
+func TestOnlyOurOwnPhotosAreAccepted(t *testing.T) {
+	a := newTestAPI(t)
+	t.Setenv("CF_R2_PUBLIC_URL", "https://photos.example.com")
+	ana := a.user("ana")
+	board := a.board(ana, "shared")
+	a.goal(ana, board, 0, "Read")
+	goals := "/api/boards/" + board + "/goals/"
+	places := []struct{ method, path, field string }{
+		{"PUT", goals + "0", "imageUrl"},
+		{"PUT", goals + "1", "imageUrl"}, // an empty square
+		{"PUT", goals + "0/mini-goals/" + a.addMilestone(ana, board, 0), "imageUrl"},
+		{"POST", goals + "0/memories", "imageUrl"},
+		{"PUT", "/api/me", "avatarUrl"},
+	}
+
+	for _, place := range places {
+		for _, url := range []string{
+			"https://example.net/a.jpg",
+			"https://photos.example.com.example.net/a.jpg", // these two only look like ours
+			"https://photos.example.com@example.net/a.jpg",
+			"http://photos.example.com/a.jpg",
+			"https://photos.example.com/a-small.avif", // a small copy
+			"https://photos.example.com/a%2Dsmall.avif",
+			"https://photos.example.com/a-small.avif#.",
+			"https://photos.example.com/a-large.avif?x", // our photo, but not as we gave it out
+			"a.jpg",
+		} {
+			status, body := a.do(ana, place.method, place.path, fiber.Map{place.field: url})
+			if status != http.StatusBadRequest || body["error"] == nil {
+				t.Errorf("%s %s with %s = %d, want 400 and a message", place.method, place.path, url, status)
+			}
+		}
+	}
+	if n := rows(t, &models.Goal{}, "image_url IS NOT NULL") + rows(t, &models.MiniGoal{}, "image_url IS NOT NULL") +
+		rows(t, &models.GoalMemory{}, "1 = 1") + rows(t, &models.User{}, "avatar_url <> ''"); n != 0 {
+		t.Errorf("%d refused addresses were saved", n)
+	}
+
+	for _, place := range places {
+		status, body := a.do(ana, place.method, place.path, fiber.Map{place.field: "https://photos.example.com/a-large.avif"})
+		if status >= 300 {
+			t.Errorf("%s %s with our own photo = %d %v", place.method, place.path, status, body)
+		}
+	}
+}
+
+// Older apps may send a whole goal or profile back, with whatever is saved there.
+func TestASavedPhotoAddressCanBeSentBack(t *testing.T) {
+	a := newTestAPI(t)
+	t.Setenv("CF_R2_PUBLIC_URL", "https://photos.example.com")
+	ana := a.user("ana")
+	board := a.board(ana, "personal")
+	goalID, stepID := a.goal(ana, board, 0, "Read"), a.addMilestone(ana, board, 0)
+	goal := "/api/boards/" + board + "/goals/0"
+	const saved = "https://lh3.googleusercontent.com/a.jpg"
+
+	for _, place := range []struct {
+		model                   any
+		id, column, path, field string
+	}{
+		{&models.Goal{}, goalID, "image_url", goal, "imageUrl"},
+		{&models.MiniGoal{}, stepID, "image_url", goal + "/mini-goals/" + stepID, "imageUrl"},
+		{&models.User{}, ana.id.String(), "avatar_url", "/api/me", "avatarUrl"},
+	} {
+		if err := database.DB.Model(place.model).Where("id = ?", place.id).UpdateColumn(place.column, saved).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, try := range []struct {
+			what, url string
+			want      int
+		}{
+			{"sending it back", saved, http.StatusOK},
+			{"removing it", "", http.StatusOK},
+			{"using it again", saved, http.StatusBadRequest},
+		} {
+			if status, body := a.do(ana, "PUT", place.path, fiber.Map{place.field: try.url}); status != try.want {
+				t.Errorf("%s: %s = %d %v, want %d", place.path, try.what, status, body, try.want)
+			}
+		}
 	}
 }

@@ -518,6 +518,7 @@ func (a *testAPI) list(u testUser, path string) []any {
 
 func TestClearedSquareStartsFresh(t *testing.T) {
 	api := newTestAPI(t)
+	useFakeFiles(t)
 	owner, member := api.user("owner"), api.user("member")
 	boardID := api.board(owner, "shared")
 	api.addMember(boardID, member)
@@ -539,7 +540,7 @@ func TestClearedSquareStartsFresh(t *testing.T) {
 		"comments":     {"text": "Nice"},
 		"perspectives": {"text": "Fun"},
 		"reactions":    {"type": "fire"},
-		"photos":       {"imageUrl": "https://example.com/a.jpg", "label": "Day 1"},
+		"photos":       {"imageUrl": photoHost + "a.jpg", "label": "Day 1"},
 	}
 	for position, goalID := range []string{oldID, keptID} {
 		for name, path := range lists(goalID, position) {

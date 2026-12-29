@@ -12,6 +12,7 @@ import (
 	"github.com/arnold/bingoals-api/internal/database"
 	"github.com/arnold/bingoals-api/internal/models"
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 )
 
 // The server only looks at how a file begins.
@@ -221,7 +222,7 @@ func TestPhotosStillNeededStay(t *testing.T) {
 	owner, rude := api.user("owner"), api.user("rude")
 	board := api.board(owner, "shared")
 	api.addMember(board, rude)
-	api.goal(owner, board, 0, "Read")
+	goalID := uuid.MustParse(api.goal(owner, board, 0, "Read"))
 	memories := "/api/boards/" + board + "/goals/0/memories"
 	add := func(u testUser, url string) string {
 		_, photo := api.do(u, "POST", memories, fiber.Map{"imageUrl": url})
@@ -248,16 +249,20 @@ func TestPhotosStillNeededStay(t *testing.T) {
 	api.do(owner, "POST", "/api/reports", fiber.Map{"kind": "member", "boardId": board, "contentId": rude.id})
 	api.do(rude, "PUT", "/api/me", fiber.Map{"avatarUrl": ""})
 
-	// The small copy of a friend's photo, added and removed by someone who guessed its address.
+	// The small copy of a friend's photo, removed by someone who guessed its address.
+	// The server refuses those now, but one could have been saved before.
 	first, second := api.photo(files, owner), api.photo(files, owner)
 	add(owner, first)
 	add(owner, second)
 	small := func(url string) string { return strings.Replace(url, "-large.", "-small.", 1) }
-	api.do(rude, "DELETE", memories+"/"+add(rude, small(first)), nil)
+	guessed := models.GoalMemory{GoalID: goalID, ImageURL: small(first)}
+	create(t, &guessed)
+	if status, body := api.do(rude, "DELETE", memories+"/"+guessed.ID.String(), nil); status != http.StatusNoContent {
+		t.Fatalf("delete the guessed photo = %d %v", status, body)
+	}
 	// Another one on a board that goes with their account, below.
 	own := api.board(rude, "personal")
-	api.goal(rude, own, 0, "Mischief")
-	api.do(rude, "POST", "/api/boards/"+own+"/goals/0/memories", fiber.Map{"imageUrl": small(second)})
+	create(t, &models.GoalMemory{GoalID: uuid.MustParse(api.goal(rude, own, 0, "Mischief")), ImageURL: small(second)})
 
 	// This one really goes, so the others had their chance too.
 	last := api.photo(files, owner)
