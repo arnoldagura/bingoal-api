@@ -12,6 +12,7 @@ import (
 
 	"github.com/arnold/bingoals-api/internal/database"
 	"github.com/arnold/bingoals-api/internal/models"
+	"github.com/gofiber/fiber/v2"
 )
 
 // raw returns the response exactly as it is sent.
@@ -150,5 +151,50 @@ func TestPeopleStillGetAllTheirOwnDetails(t *testing.T) {
 				t.Errorf("%s no longer sends %s", what, key)
 			}
 		}
+	}
+}
+
+func TestFormerMembersNoLongerGetTheBoardsPhotosAndGoals(t *testing.T) {
+	for name, end := range map[string]func(api *testAPI, owner, member testUser, boardID string){
+		"left": func(api *testAPI, _, member testUser, boardID string) {
+			api.send(member, "POST", "/api/boards/"+boardID+"/leave", nil)
+		},
+		"removed": func(api *testAPI, owner, member testUser, boardID string) {
+			api.send(owner, "DELETE", "/api/boards/"+boardID+"/members/"+member.id.String(), nil)
+		},
+		"blocked": func(api *testAPI, owner, member testUser, _ string) {
+			api.send(owner, "POST", "/api/blocks", fiber.Map{"userId": member.id})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := newTestAPI(t)
+			useFakeFiles(t)
+			owner, member := api.user("owner"), api.user("member")
+			boardID := api.board(owner, "shared")
+			api.addMember(boardID, member)
+			api.goal(owner, boardID, 0, "Run")
+			api.send(owner, "PUT", "/api/boards/"+boardID+"/goals/0", fiber.Map{"imageUrl": photoHost + "run.jpg"})
+			stepID := api.addMilestone(owner, boardID, 0)
+			api.tick(owner, boardID, 0, stepID)
+			api.tick(member, boardID, 0, stepID)
+			// The lists of someone without any goals are always empty
+			api.goal(member, api.board(member, "personal"), 0, "My own")
+			// The goal and its milestone, in both lists
+			check := func(who string, u testUser, want int) {
+				t.Helper()
+				for _, path := range []string{"/api/gallery", "/api/journal"} {
+					if got := api.list(u, path); len(got) != want {
+						t.Errorf("%s gets %d items from %s, want %d: %v", who, len(got), path, want, got)
+					}
+				}
+			}
+
+			check("a member", member, 2)
+			end(api, owner, member, boardID)
+			check("a former member", member, 0)
+			check("the owner", owner, 2)
+			api.addMember(boardID, member)
+			check("a member who came back", member, 2)
+		})
 	}
 }

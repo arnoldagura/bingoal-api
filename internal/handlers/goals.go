@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -701,7 +702,7 @@ func GetGallery(c *fiber.Ctx) error {
 	// Also include shared boards the user is a member of
 	var memberBoards []models.Board
 	database.DB.
-		Joins("JOIN board_members ON board_members.board_id = boards.id").
+		Joins("JOIN board_members ON board_members.board_id = boards.id AND board_members.deleted_at IS NULL").
 		Where("board_members.user_id = ? AND boards.user_id != ?", userID, userID).
 		Find(&memberBoards)
 	boards = append(boards, memberBoards...)
@@ -710,16 +711,22 @@ func GetGallery(c *fiber.Ctx) error {
 		return c.JSON([]GalleryItem{})
 	}
 
-	boardIDs := make([]uuid.UUID, len(boards))
 	boardMap := make(map[uuid.UUID]models.Board)
-	for i, b := range boards {
-		boardIDs[i] = b.ID
+	for _, b := range boards {
 		boardMap[b.ID] = b
 	}
+	personal, shared := boardIDsByType(boards)
 
-	// Fetch all goals for those boards
-	var goals []models.Goal
-	database.DB.Where("board_id IN ?", boardIDs).Find(&goals)
+	// Fetch all goals for those boards, on shared ones with this user's own progress
+	var goals, sharedGoals []models.Goal
+	if err := database.DB.Preload("MiniGoals").Where("board_id IN ?", personal).Find(&goals).Error; err != nil {
+		return fmt.Errorf("load goals of personal boards: %w", err)
+	}
+	if err := database.DB.Preload("MiniGoals").Where("board_id IN ?", shared).Find(&sharedGoals).Error; err != nil {
+		return fmt.Errorf("load goals of shared boards: %w", err)
+	}
+	overlayMemberStatus(sharedGoals, "shared", userID)
+	goals = append(goals, sharedGoals...)
 
 	if len(goals) == 0 {
 		return c.JSON([]GalleryItem{})
@@ -727,14 +734,15 @@ func GetGallery(c *fiber.Ctx) error {
 
 	goalIDs := make([]uuid.UUID, len(goals))
 	goalMap := make(map[uuid.UUID]models.Goal)
+	var miniGoals []models.MiniGoal
 	for i, g := range goals {
 		goalIDs[i] = g.ID
 		goalMap[g.ID] = g
+		miniGoals = append(miniGoals, g.MiniGoals...)
 	}
 
-	// Fetch all mini-goals for those goals, ordered newest first
-	var miniGoals []models.MiniGoal
-	database.DB.Where("goal_id IN ?", goalIDs).Order("created_at DESC").Find(&miniGoals)
+	// Newest first
+	slices.SortStableFunc(miniGoals, func(a, b models.MiniGoal) int { return b.CreatedAt.Compare(a.CreatedAt) })
 
 	items := make([]GalleryItem, 0, len(miniGoals))
 	for _, mg := range miniGoals {
