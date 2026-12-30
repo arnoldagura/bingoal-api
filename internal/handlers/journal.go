@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
@@ -9,6 +10,13 @@ import (
 	"github.com/arnold/bingoals-api/internal/models"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+)
+
+// The journal shows the newest of each: at most this many from personal boards,
+// and as many again from shared ones.
+const (
+	journalGoals      = 60
+	journalMilestones = 40
 )
 
 // JournalEntry represents a single timeline item in the journal.
@@ -41,11 +49,14 @@ func GetJournal(c *fiber.Ctx) error {
 
 	// Build board title lookup.
 	var boards []models.Board
-	database.DB.Where("id IN ?", allBoardIDs).Select("id, title").Find(&boards)
+	if err := database.DB.Where("id IN ?", allBoardIDs).Select("id, title, board_type").Find(&boards).Error; err != nil {
+		return fmt.Errorf("load boards of the journal: %w", err)
+	}
 	boardTitle := map[string]string{}
 	for _, b := range boards {
 		boardTitle[b.ID.String()] = b.Title
 	}
+	personal, shared := boardIDsByType(boards)
 
 	// Fetch all goals for these boards (lightweight — no preloads yet).
 	type goalRow struct {
@@ -68,18 +79,23 @@ func GetJournal(c *fiber.Ctx) error {
 		allGoalIDs = append(allGoalIDs, g.ID)
 	}
 
+	sharedGoals, sharedMiniGoals, err := finishedOnSharedBoards(shared, userID)
+	if err != nil {
+		return err
+	}
+
 	var entries []JournalEntry
 
 	// ── 1. Completed goals ───────────────────────────────────────────────────
 	var completedGoals []models.Goal
 	database.DB.
 		Preload("Memories").
-		Where("board_id IN ? AND is_completed = true", allBoardIDs).
+		Where("board_id IN ? AND is_completed = true", personal).
 		Order("completed_at DESC").
-		Limit(60).
+		Limit(journalGoals).
 		Find(&completedGoals)
 
-	for _, g := range completedGoals {
+	for _, g := range append(completedGoals, sharedGoals...) {
 		if g.Title == nil {
 			continue
 		}
@@ -113,12 +129,13 @@ func GetJournal(c *fiber.Ctx) error {
 	if len(allGoalIDs) > 0 {
 		var miniGoals []models.MiniGoal
 		database.DB.
-			Where("goal_id IN ? AND is_complete = true", allGoalIDs).
+			Where("goal_id IN (?) AND is_complete = true",
+				database.DB.Model(&models.Goal{}).Select("id").Where("board_id IN ?", personal)).
 			Order("updated_at DESC").
-			Limit(40).
+			Limit(journalMilestones).
 			Find(&miniGoals)
 
-		for _, mg := range miniGoals {
+		for _, mg := range append(miniGoals, sharedMiniGoals...) {
 			gid := mg.GoalID.String()
 			bid := goalBoardID[gid]
 			gt := ""
@@ -185,4 +202,37 @@ func GetJournal(c *fiber.Ctx) error {
 		entries = []JournalEntry{}
 	}
 	return c.JSON(entries)
+}
+
+// finishedOnSharedBoards returns the newest goals and milestones this user
+// finished on shared boards. Every member has their own progress there, so the
+// date in their row takes the place of the one on the goal or milestone.
+func finishedOnSharedBoards(boardIDs []uuid.UUID, userID uuid.UUID) ([]models.Goal, []models.MiniGoal, error) {
+	var goals []models.Goal
+	err := database.DB.
+		Preload("Memories").
+		Select("goals.*, gm.completed_at").
+		Joins("JOIN goal_members gm ON gm.goal_id = goals.id AND gm.deleted_at IS NULL").
+		Where("goals.board_id IN ? AND gm.user_id = ? AND gm.is_completed = true", boardIDs, userID).
+		Order("gm.completed_at DESC").
+		Limit(journalGoals).
+		Find(&goals).Error
+	if err != nil {
+		return nil, nil, fmt.Errorf("load goals finished on shared boards: %w", err)
+	}
+
+	// A member's milestone row only changes when they tick it, so that is the date
+	var miniGoals []models.MiniGoal
+	err = database.DB.
+		Select("mini_goals.*, mm.updated_at").
+		Joins("JOIN mini_goal_members mm ON mm.mini_goal_id = mini_goals.id AND mm.deleted_at IS NULL").
+		Where("mini_goals.goal_id IN (?) AND mm.user_id = ? AND mm.is_complete = true",
+			database.DB.Model(&models.Goal{}).Select("id").Where("board_id IN ?", boardIDs), userID).
+		Order("mm.updated_at DESC").
+		Limit(journalMilestones).
+		Find(&miniGoals).Error
+	if err != nil {
+		return nil, nil, fmt.Errorf("load milestones finished on shared boards: %w", err)
+	}
+	return goals, miniGoals, nil
 }

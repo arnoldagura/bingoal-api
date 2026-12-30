@@ -126,6 +126,19 @@ func completedSharedGoals(boards []models.Board, userID uuid.UUID) map[uuid.UUID
 	return completed
 }
 
+// boardIDsByType separates personal boards from shared ones, where every
+// member has their own progress.
+func boardIDsByType(boards []models.Board) (personal, shared []uuid.UUID) {
+	for _, board := range boards {
+		if board.BoardType == "shared" {
+			shared = append(shared, board.ID)
+		} else {
+			personal = append(personal, board.ID)
+		}
+	}
+	return personal, shared
+}
+
 func GetBoard(c *fiber.Ctx) error {
 	userID := middleware.GetUserID(c)
 	boardID, err := uuid.Parse(c.Params("id"))
