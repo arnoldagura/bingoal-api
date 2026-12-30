@@ -702,7 +702,7 @@ func GetGallery(c *fiber.Ctx) error {
 	// Also include shared boards the user is a member of
 	var memberBoards []models.Board
 	database.DB.
-		Joins("JOIN board_members ON board_members.board_id = boards.id").
+		Joins("JOIN board_members ON board_members.board_id = boards.id AND board_members.deleted_at IS NULL").
 		Where("board_members.user_id = ? AND boards.user_id != ?", userID, userID).
 		Find(&memberBoards)
 	boards = append(boards, memberBoards...)
