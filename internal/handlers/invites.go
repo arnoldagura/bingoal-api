@@ -28,6 +28,12 @@ func CreateInvite(c *fiber.Ctx) error {
 		})
 	}
 
+	if board.BoardType != "shared" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Only shared boards can have other members",
+		})
+	}
+
 	var req models.CreateInviteRequest
 	c.BodyParser(&req) // optional body
 
@@ -78,8 +84,8 @@ func JoinBoard(c *fiber.Ctx) error {
 		})
 	}
 
-	// Don't tell a blocked person that they are blocked
-	if hasBlocked(board.UserID, userID) {
+	// Don't tell a blocked person that they are blocked. Nobody can join a personal board
+	if board.BoardType != "shared" || hasBlocked(board.UserID, userID) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"error": "Invalid invite code",
 		})

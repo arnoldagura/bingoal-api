@@ -20,6 +20,7 @@ type Board struct {
 	IsDefault        bool           `json:"isDefault" gorm:"default:false"`
 	RequireVotes     bool           `json:"requireVotes" gorm:"default:false"`
 	VoteThreshold    int            `json:"voteThreshold" gorm:"default:3"`
+	Stamp            *string        `json:"stamp"` // for goals without one of their own, see checkStamp
 	CreatedAt        time.Time      `json:"createdAt"`
 	UpdatedAt        time.Time      `json:"updatedAt"`
 	DeletedAt        gorm.DeletedAt `json:"-" gorm:"index"`
@@ -50,6 +51,7 @@ type UpdateBoardRequest struct {
 	IsDefault     *bool   `json:"isDefault"`
 	RequireVotes  *bool   `json:"requireVotes"`
 	VoteThreshold *int    `json:"voteThreshold"`
+	Stamp         *string `json:"stamp"`
 }
 
 type BoardSummary struct {
