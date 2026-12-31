@@ -73,6 +73,12 @@ func UpdateGoal(c *fiber.Ctx) error {
 	if err := checkPhoto(req.ImageURL, goal.ImageURL); err != nil {
 		return err
 	}
+	if err := checkIcon(req.Icon, goal.Icon); err != nil {
+		return err
+	}
+	if err := checkStamp(req.Stamp, board.BoardType); err != nil {
+		return err
+	}
 
 	if req.Title != nil {
 		goal.Title = req.Title
@@ -88,6 +94,9 @@ func UpdateGoal(c *fiber.Ctx) error {
 	}
 	if req.Mood != nil {
 		goal.Mood = req.Mood
+	}
+	if req.Stamp != nil {
+		goal.Stamp = req.Stamp
 	}
 	if req.IsCompleted != nil {
 		goal.IsCompleted = *req.IsCompleted
@@ -108,6 +117,7 @@ func UpdateGoal(c *fiber.Ctx) error {
 		goal.Icon = nil
 		goal.ImageURL = nil
 		goal.Mood = nil
+		goal.Stamp = nil
 		goal.Status = "not_started"
 		goal.IsCompleted = false
 		goal.Progress = 0

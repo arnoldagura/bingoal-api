@@ -335,9 +335,15 @@ func UpdateBoard(c *fiber.Ctx) error {
 	if err := checkWords(req.Title); err != nil {
 		return err
 	}
+	if err := checkStamp(req.Stamp, board.BoardType); err != nil {
+		return err
+	}
 
 	if req.Title != nil {
 		board.Title = *req.Title
+	}
+	if req.Stamp != nil {
+		board.Stamp = req.Stamp
 	}
 
 	if req.IsDefault != nil && *req.IsDefault {

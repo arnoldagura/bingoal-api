@@ -29,6 +29,12 @@ type JournalEntry struct {
 	Content    string    `json:"content"`
 	ImageURL   *string   `json:"imageUrl"`
 	Timestamp  time.Time `json:"timestamp"`
+
+	// How a finished goal looks on its board
+	Stamp      *string `json:"stamp,omitempty"`
+	BoardStamp *string `json:"boardStamp,omitempty"`
+	Mood       *string `json:"mood,omitempty"`
+	Icon       *string `json:"icon,omitempty"`
 }
 
 // GetJournal returns a chronological timeline of the user's goal activity.
@@ -49,12 +55,14 @@ func GetJournal(c *fiber.Ctx) error {
 
 	// Build board title lookup.
 	var boards []models.Board
-	if err := database.DB.Where("id IN ?", allBoardIDs).Select("id, title, board_type").Find(&boards).Error; err != nil {
+	if err := database.DB.Where("id IN ?", allBoardIDs).Select("id, title, board_type, stamp").Find(&boards).Error; err != nil {
 		return fmt.Errorf("load boards of the journal: %w", err)
 	}
 	boardTitle := map[string]string{}
+	boardStamp := map[string]*string{}
 	for _, b := range boards {
 		boardTitle[b.ID.String()] = b.Title
+		boardStamp[b.ID.String()] = b.Stamp
 	}
 	personal, shared := boardIDsByType(boards)
 
@@ -122,6 +130,10 @@ func GetJournal(c *fiber.Ctx) error {
 			BoardID:    g.BoardID.String(),
 			ImageURL:   imgURL,
 			Timestamp:  ts,
+			Stamp:      g.Stamp,
+			BoardStamp: boardStamp[g.BoardID.String()],
+			Mood:       g.Mood,
+			Icon:       g.Icon,
 		})
 	}
 
